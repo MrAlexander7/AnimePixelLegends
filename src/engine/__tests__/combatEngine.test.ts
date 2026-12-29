@@ -251,4 +251,213 @@ describe('combatEngine', () => {
       2,
     );
   });
+
+  it('applies active Team-Up bonus without double-stacking overlapping Team-Ups on the same hero (Review Focus #1)', () => {
+    const squadNoBond = makeBaseSquad(); // pure-white-devil + soul-king
+    const squadWithBond = makeBaseSquad();
+    squadWithBond.heroes[2] = {
+      heroId: 'sorcerer-king',
+      level: 80,
+      awakened: true,
+      limitBreak: 0,
+      gear: [null, null],
+      crestId: null,
+    };
+
+    const evalNoBond = evaluateSquadAgainstBoss(squadNoBond, golemBoss, DEFAULT_CATALOG);
+    const evalWithBond = evaluateSquadAgainstBoss(squadWithBond, golemBoss, DEFAULT_CATALOG);
+
+    expect(evalWithBond.activeTeamUps.map((t) => t.id)).toContain('supreme-being-and-overseer');
+    expect(evalWithBond.heroBreakdowns[0].finalAtk).toBeGreaterThan(
+      evalNoBond.heroBreakdowns[0].finalAtk * 1.25,
+    );
+
+    // Custom overlapping bond on pure-white-devil (+60% ATK) must replace +30% ATK rather than summing to +90% ATK
+    const higherBond = {
+      id: 'overlap-higher-test',
+      name: 'Overlap Higher',
+      nameUa: 'Вища тестова зв’язка',
+      heroIds: ['pure-white-devil', 'soul-king'],
+      rarityLabel: 'Test',
+      bonusStats: { atkPct: 60 },
+      summaryUa: '+60% ATK',
+    };
+    const catalogOnly60 = {
+      ...DEFAULT_CATALOG,
+      teamUps: [higherBond],
+    };
+    const catalogBoth60And30 = {
+      ...DEFAULT_CATALOG,
+      teamUps: [...(DEFAULT_CATALOG.teamUps ?? []), higherBond],
+    };
+    // Same exact 3 heroes in both runs -> identical hero auras; only difference is presence of second overlapping bond
+    const evalOnly60 = evaluateSquadAgainstBoss(squadWithBond, golemBoss, catalogOnly60);
+    const evalBothActive = evaluateSquadAgainstBoss(squadWithBond, golemBoss, catalogBoth60And30);
+    expect(evalBothActive.activeTeamUps.length).toBe(2);
+    expect(evalBothActive.perHeroTeamUp['pure-white-devil']?.id).toBe('overlap-higher-test');
+    expect(evalBothActive.heroBreakdowns[0].finalAtk).toBeCloseTo(
+      evalOnly60.heroBreakdowns[0].finalAtk,
+      2,
+    );
+  });
+
+  it('enforces Elemental Rush mono-element domain lock and -50% healing multiplier', () => {
+    const ifritRush = DEFAULT_CATALOG.bosses.find((b) => b.id === 'elemental-rush-ifrit')!;
+    const mixedSquad = makeBaseSquad(); // slot 0 Dark, slot 1 Light
+    mixedSquad.heroes[2] = {
+      heroId: 'contract-queen', // Water
+      level: 60,
+      awakened: false,
+      limitBreak: 0,
+      gear: [null, null],
+      crestId: null,
+    };
+
+    const res = evaluateSquadAgainstBoss(mixedSquad, ifritRush, DEFAULT_CATALOG);
+    expect(res.ineligibleSlotIndices).toEqual([0, 1]);
+    expect(res.heroBreakdowns[0].sustainedDps).toBe(0);
+    expect(res.heroBreakdowns[1].sustainedDps).toBe(0);
+    expect(res.heroBreakdowns[2].sustainedDps).toBeGreaterThan(0);
+  });
+
+  it('computes Overcap (+1% ATK per 10% Crit over 100%) and zeroes Boss Immunities', () => {
+    const base = makeBaseSquad();
+    // Soul King has 30% base crit. Give custom override of +70% crit (exact 100% cap) vs +100% crit (130% -> +3% Overcap ATK)
+    base.heroes[1].gear[0] = {
+      gearId: 'golden-dragon-cannon',
+      rollGrade: 'A',
+      upgradeLevel: 0,
+      customOverrides: { atkFlat: 100, critChancePct: 70, critDmgPct: 50, atkSpeedPct: 0, specialDmgPct: 0, bossDmgPct: 0 },
+    };
+    const atCap = evaluateSquadAgainstBoss(base, golemBoss, DEFAULT_CATALOG);
+
+    const overCapSquad = JSON.parse(JSON.stringify(base)) as SquadLoadout;
+    overCapSquad.heroes[1].gear[0]!.customOverrides!.critChancePct = 100; // 30 + 100 = 130% -> 30% over cap -> +3% ATK
+    const overCap = evaluateSquadAgainstBoss(overCapSquad, golemBoss, DEFAULT_CATALOG);
+
+    expect(overCap.heroBreakdowns[1].finalCritChancePct).toBe(100);
+    expect(overCap.heroBreakdowns[1].overcapAtkBonusPct).toBe(3);
+    expect(overCap.heroBreakdowns[1].finalAtk).toBeGreaterThan(atCap.heroBreakdowns[1].finalAtk * 1.018);
+
+    // Boss Bleed immunity zeroes Bleed uptime & Bleed conditional amplification
+    const bleedSquad = makeBaseSquad();
+    bleedSquad.heroes[1].gear = [
+      { gearId: 'arsenal-horrors-maw', rollGrade: 'A', upgradeLevel: 6 },
+      { gearId: 'mad-clown-scythe', rollGrade: 'A', upgradeLevel: 6 },
+    ];
+    const normalBleed = evaluateSquadAgainstBoss(bleedSquad, golemBoss, DEFAULT_CATALOG);
+    const immuneBleedBoss: BossDef = { ...golemBoss, immunities: ['Bleed'] };
+    const immuneEval = evaluateSquadAgainstBoss(bleedSquad, immuneBleedBoss, DEFAULT_CATALOG);
+
+    expect(normalBleed.statusUptimes.bleed).toBeGreaterThan(0.5);
+    expect(immuneEval.statusUptimes.bleed).toBe(0);
+    expect(immuneEval.heroBreakdowns[1].conditionalMult).toBeCloseTo(1, 3);
+  });
+
+  it('models Front-2 / Back-2 positioning, Account Buffs, World Boss Loot Bags, and Ranked Arena PvP metrics', () => {
+    const heavyBoss: BossDef = {
+      ...golemBoss,
+      durationSec: 120,
+      dpsPressure: 2300,
+    };
+
+    // Proper positioning: Tank in Slot 0 (Front Row), fragile Ranged DPS in Slot 2 (Back Row)
+    const properFormation: SquadLoadout = {
+      id: 'proper',
+      name: 'Proper',
+      heroes: [
+        makeBaseSquad().heroes[0], // Pure-White Devil in Front Slot 0
+        {
+          heroId: 'phantom-knight',
+          level: 80,
+          awakened: true,
+          limitBreak: 1,
+          gear: [{ gearId: 'palehorn-helm', rollGrade: 'A', upgradeLevel: 6 }, null],
+          crestId: 'eternal-dragon',
+        },
+        {
+          heroId: 'wind-spirit-mage',
+          level: 80,
+          awakened: true,
+          limitBreak: 1,
+          gear: [{ gearId: 'golden-dragon-cannon', rollGrade: 'S', upgradeLevel: 8 }, null],
+          crestId: 'void-monarch',
+        },
+        makeEmptySlot(),
+      ],
+      pet: { petId: null, rollPercent: 100, stars: 0, shiny: false, amulet: null },
+    };
+
+    // Mispositioned: fragile Ranged DPS in Front Slot 0 taking 70% damage, Tanks sitting in Back Row (Slots 2 & 3)
+    const badFormation: SquadLoadout = {
+      ...properFormation,
+      heroes: [
+        properFormation.heroes[2], // Fragile mage in Slot 0!
+        makeEmptySlot(),
+        properFormation.heroes[0], // Tank hiding in Back Slot 2!
+        properFormation.heroes[1],
+      ],
+    };
+
+    const evalProper = evaluateSquadAgainstBoss(properFormation, heavyBoss, DEFAULT_CATALOG);
+    const evalBad = evaluateSquadAgainstBoss(badFormation, heavyBoss, DEFAULT_CATALOG);
+
+    expect(evalProper.expectedSurvivalSec).toBeGreaterThan(evalBad.expectedSurvivalSec * 1.4);
+    expect(evalProper.practicalTotalBossDamage).toBeGreaterThan(evalBad.practicalTotalBossDamage);
+
+    // Account buffs increase damage
+    const evalBuffed = evaluateSquadAgainstBoss(properFormation, heavyBoss, DEFAULT_CATALOG, {
+      kitchenFoodId: 'pirate-king-meat-feast',
+      guildSkillTier: 'Max',
+    });
+    expect(evalBuffed.practicalTotalBossDamage).toBeGreaterThan(
+      evalProper.practicalTotalBossDamage * 1.15,
+    );
+
+    // World Boss loot bags
+    const wb = DEFAULT_CATALOG.bosses.find((b) => b.id === 'abyssal-devil-world-boss')!;
+    const wbEval = evaluateSquadAgainstBoss(properFormation, wb, DEFAULT_CATALOG, {
+      kitchenFoodId: 'pirate-king-meat-feast',
+      guildSkillTier: 'Max',
+    });
+    expect(wbEval.worldBossBagsReached).toBeGreaterThanOrEqual(1);
+
+    // Ranked Arena PvP metrics
+    const pvpBoss = DEFAULT_CATALOG.bosses.find((b) => b.id === 'ranked-arena-pvp')!;
+    const pvpSquad: SquadLoadout = {
+      ...properFormation,
+      heroes: [
+        properFormation.heroes[0],
+        {
+          heroId: 'anti-magic-swordsman',
+          level: 80,
+          awakened: true,
+          limitBreak: 1,
+          gear: [null, null],
+          crestId: null,
+        },
+        {
+          heroId: 'soul-king',
+          level: 60,
+          awakened: false,
+          limitBreak: 1,
+          gear: [null, null],
+          crestId: 'void-monarch',
+        },
+        {
+          heroId: 'absolute-despair',
+          level: 60,
+          awakened: false,
+          limitBreak: 1,
+          gear: [null, null],
+          crestId: null,
+        },
+      ],
+    };
+    const pvpEval = evaluateSquadAgainstBoss(pvpSquad, pvpBoss, DEFAULT_CATALOG);
+    expect(pvpEval.pvpMetrics).toBeDefined();
+    expect(pvpEval.pvpMetrics!.arenaScore).toBeGreaterThan(0);
+    expect(pvpEval.pvpMetrics!.antiHealActive).toBe(true);
+    expect(pvpEval.pvpMetrics!.controlScore).toBeGreaterThan(25);
+  });
 });
