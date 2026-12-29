@@ -1,7 +1,8 @@
-import { useMemo, useState } from 'react';
-import { X, Search, MapPin, Trash2 } from 'lucide-react';
+import { useDeferredValue, useEffect, useMemo, useState } from 'react';
+import { MapPin, Search, Trash2, X } from 'lucide-react';
 import { rankCandidatesForSlot } from '../engine/advisorEngine';
 import type {
+  AccountBuffs,
   BossDef,
   GameCatalog,
   Rarity,
@@ -20,6 +21,7 @@ interface SlotRankerModalProps {
   squad: SquadLoadout;
   boss: BossDef;
   catalog: GameCatalog;
+  accountBuffs?: AccountBuffs;
   onEquip: (
     target: SlotTarget,
     entityId: string | null,
@@ -35,18 +37,32 @@ export function SlotRankerModal({
   squad,
   boss,
   catalog,
+  accountBuffs,
   onEquip,
   onClose,
 }: SlotRankerModalProps) {
   const initialGear =
     target.kind === 'gear' ? squad.heroes[target.heroIndex]?.gear[target.gearIndex] : null;
+  const siblingGearId =
+    target.kind === 'gear'
+      ? squad.heroes[target.heroIndex]?.gear[target.gearIndex === 0 ? 1 : 0]?.gearId ?? null
+      : null;
 
   const [query, setQuery] = useState('');
+  const deferredQuery = useDeferredValue(query);
   const [farmableOnly, setFarmableOnly] = useState(false);
   const [previewGrade, setPreviewGrade] = useState<RollGrade>(initialGear?.rollGrade ?? 'A');
   const [previewLevel, setPreviewLevel] = useState<number>(initialGear?.upgradeLevel ?? 6);
   const [roleFilter, setRoleFilter] = useState<'ALL' | 'DPS' | 'Tank' | 'Support'>('ALL');
   const [sortBy, setSortBy] = useState<'practical' | 'dps' | 'ehp'>('practical');
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
 
   const slotLabelUa = useMemo(() => {
     if (target.kind === 'gear') {
@@ -63,16 +79,23 @@ export function SlotRankerModal({
 
   const ranked = useMemo(
     () =>
-      rankCandidatesForSlot(squad, boss, catalog, target, {
-        rollGrade: previewGrade,
-        upgradeLevel: previewLevel,
-        includeTradingOnly: !farmableOnly,
-      }),
-    [boss, catalog, farmableOnly, previewGrade, previewLevel, squad, target],
+      rankCandidatesForSlot(
+        squad,
+        boss,
+        catalog,
+        target,
+        {
+          rollGrade: previewGrade,
+          upgradeLevel: previewLevel,
+          includeTradingOnly: !farmableOnly,
+        },
+        accountBuffs,
+      ),
+    [accountBuffs, boss, catalog, farmableOnly, previewGrade, previewLevel, squad, target],
   );
 
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = deferredQuery.trim().toLowerCase();
     const list = ranked.filter((item) => {
       if (roleFilter !== 'ALL' && item.role && item.role !== roleFilter) return false;
       if (!q) return true;
@@ -89,24 +112,24 @@ export function SlotRankerModal({
       return [...list].sort((a, b) => b.ehpDeltaPct - a.ehpDeltaPct);
     }
     return list;
-  }, [query, ranked, roleFilter, sortBy]);
+  }, [deferredQuery, ranked, roleFilter, sortBy]);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
       <div
         role="dialog"
         aria-modal="true"
         aria-label={`Підбір у слот: ${slotLabelUa}`}
-        className="flex max-h-[88vh] w-full max-w-4xl flex-col rounded-2xl border border-white/[0.1] bg-[#17191d] shadow-2xl"
+        className="flex max-h-[88vh] w-full max-w-4xl flex-col rounded-2xl border border-[#263554] bg-[#131B2E] shadow-2xl"
       >
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-white/[0.08] px-6 py-4">
+        <div className="flex items-center justify-between border-b border-[#263554] px-6 py-4">
           <div>
-            <h2 className="text-base font-semibold text-[#eceef2]">
+            <h2 className="font-display text-base font-semibold text-[#F1F5F9]">
               Підбір у слот: {slotLabelUa}
             </h2>
-            <p className="mt-0.5 text-xs text-[#9ca3af]">
-              Відсортовано за реальним приростом командного урону проти «{boss.nameUa}»
+            <p className="mt-0.5 text-xs text-[#9FB0C7]">
+              Відсортовано за реальним приростом командного імпакту проти «{boss.nameUa}»
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -116,50 +139,51 @@ export function SlotRankerModal({
                 onEquip(target, null);
                 onClose();
               }}
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#121418] px-3 text-xs text-[#9ca3af] hover:text-[#e06c6c]"
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[#263554] bg-[#0B101B] px-3.5 text-xs font-medium text-[#9FB0C7] hover:text-[#FDA4AF]"
             >
-              <Trash2 size={13} strokeWidth={1.5} />
+              <Trash2 size={14} strokeWidth={1.5} aria-hidden="true" />
               <span>Зняти</span>
             </button>
             <button
               type="button"
               aria-label="Закрити вікно підбору"
               onClick={onClose}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-white/[0.08] bg-[#121418] text-[#9ca3af] hover:text-[#eceef2]"
+              className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl border border-[#263554] bg-[#0B101B] text-[#9FB0C7] hover:text-[#F1F5F9]"
             >
-              <X size={16} strokeWidth={1.5} />
+              <X size={17} strokeWidth={1.75} />
             </button>
           </div>
         </div>
 
         {/* Filter & Roll Preview Toolbar */}
-        <div className="flex flex-wrap items-center gap-3 border-b border-white/[0.08] bg-[#131519] px-6 py-3">
+        <div className="flex flex-wrap items-center gap-3 border-b border-[#263554] bg-[#0B101B] px-6 py-3">
           <div className="relative min-w-[200px] flex-1">
             <Search
               size={15}
               strokeWidth={1.5}
-              className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-[#6b7280]"
+              aria-hidden="true"
+              className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-[#9FB0C7]"
             />
             <input
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Пошук за назвою або місцем дропу"
-              className="h-9 w-full rounded-lg border border-white/[0.08] bg-[#17191d] pr-3 pl-9 text-xs text-[#eceef2] placeholder:text-[#6b7280] focus:border-[#d4a44a] focus:outline-none"
+              className="min-h-10 w-full rounded-xl border border-[#263554] bg-[#131B2E] pr-3 pl-9 text-xs text-[#F1F5F9] placeholder:text-[#9FB0C7]"
             />
           </div>
 
           {(target.kind === 'gear' || target.kind === 'pet') && (
-            <div className="flex items-center rounded-lg border border-white/[0.08] bg-[#17191d] p-0.5 text-xs">
+            <div className="flex items-center rounded-xl border border-[#263554] bg-[#131B2E] p-0.5 text-xs">
               {(['ALL', 'DPS', 'Tank', 'Support'] as const).map((r) => (
                 <button
                   key={r}
                   type="button"
                   onClick={() => setRoleFilter(r)}
-                  className={`h-7 rounded-md px-2.5 transition-colors ${
+                  className={`min-h-9 rounded-lg px-2.5 font-medium transition-colors ${
                     roleFilter === r
-                      ? 'bg-[#252932] text-[#eceef2]'
-                      : 'text-[#9ca3af] hover:text-[#eceef2]'
+                      ? 'bg-[#F59E0B] text-[#0B101B]'
+                      : 'text-[#9FB0C7] hover:text-[#F1F5F9]'
                   }`}
                 >
                   {r === 'ALL' ? 'Усі ролі' : r}
@@ -169,12 +193,12 @@ export function SlotRankerModal({
           )}
 
           {target.kind === 'gear' && (
-            <div className="flex items-center gap-1.5 text-xs text-[#9ca3af]">
+            <div className="flex items-center gap-1.5 text-xs text-[#9FB0C7]">
               <span>Порівняти на:</span>
               <select
                 value={previewGrade}
                 onChange={(e) => setPreviewGrade(e.target.value as RollGrade)}
-                className="font-mono-num h-8 rounded-lg border border-white/[0.08] bg-[#17191d] px-2 text-xs text-[#eceef2]"
+                className="font-mono-num min-h-9 rounded-xl border border-[#263554] bg-[#131B2E] px-2 text-xs text-[#F1F5F9]"
               >
                 {GRADES.map((g) => (
                   <option key={g} value={g}>
@@ -185,7 +209,7 @@ export function SlotRankerModal({
               <select
                 value={previewLevel}
                 onChange={(e) => setPreviewLevel(Number(e.target.value))}
-                className="font-mono-num h-8 rounded-lg border border-white/[0.08] bg-[#17191d] px-2 text-xs text-[#eceef2]"
+                className="font-mono-num min-h-9 rounded-xl border border-[#263554] bg-[#131B2E] px-2 text-xs text-[#F1F5F9]"
               >
                 {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((lvl) => (
                   <option key={lvl} value={lvl}>
@@ -200,7 +224,7 @@ export function SlotRankerModal({
             aria-label="Сортування кандидатів"
             value={sortBy}
             onChange={(e) => setSortBy(e.target.value as 'practical' | 'dps' | 'ehp')}
-            className="h-8 rounded-lg border border-white/[0.08] bg-[#17191d] px-2.5 text-xs text-[#eceef2]"
+            className="min-h-9 rounded-xl border border-[#263554] bg-[#131B2E] px-2.5 text-xs text-[#F1F5F9]"
           >
             <option value="practical">Сортувати: Реальний урон</option>
             <option value="dps">Сортувати: Чистий DPS</option>
@@ -208,12 +232,12 @@ export function SlotRankerModal({
           </select>
 
           {target.kind !== 'crest' && (
-            <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-[#9ca3af]">
+            <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-[#9FB0C7]">
               <input
                 type="checkbox"
                 checked={farmableOnly}
                 onChange={(e) => setFarmableOnly(e.target.checked)}
-                className="accent-[#d4a44a]"
+                className="accent-[#F59E0B]"
               />
               <span>Сховати речі «Тільки Трейд»</span>
             </label>
@@ -227,56 +251,67 @@ export function SlotRankerModal({
               const rarity = cand.rarity as Rarity;
               const isPositive = cand.practicalDamageDeltaPct > 0.05;
               const isNegative = cand.practicalDamageDeltaPct < -0.05;
+              const isSiblingEquipped = siblingGearId === cand.entityId;
 
               return (
                 <div
                   key={cand.entityId}
                   className={`flex flex-col gap-3 rounded-xl border p-4 sm:flex-row sm:items-center sm:justify-between ${
                     cand.isCurrent
-                      ? 'border-[#d4a44a]/45 bg-[#1d2026]'
-                      : 'border-white/[0.07] bg-[#121418] hover:border-white/[0.15]'
+                      ? 'border-[#F59E0B]/60 bg-[#1A2540]'
+                      : 'border-[#263554] bg-[#0B101B] hover:border-[#F59E0B]/40'
                   }`}
                 >
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono-num text-xs text-[#6b7280]">#{idx + 1}</span>
+                      <span className="font-mono-num text-xs text-[#9FB0C7]">
+                        #{idx + 1}
+                      </span>
                       <span
                         className={`h-2 w-2 shrink-0 rounded-full ${
-                          RARITY_DOT_COLOR[rarity] ?? 'bg-[#9ca3af]'
+                          RARITY_DOT_COLOR[rarity] ?? 'bg-[#9FB0C7]'
                         }`}
                       />
                       <span
-                        className={`text-sm font-medium ${
-                          RARITY_TEXT_COLOR[rarity] ?? 'text-[#eceef2]'
+                        className={`text-sm font-semibold ${
+                          RARITY_TEXT_COLOR[rarity] ?? 'text-[#F1F5F9]'
                         }`}
                       >
                         {cand.name}
                       </span>
-                      <span className="rounded bg-[#1d2026] px-1.5 py-0.5 text-[11px] text-[#9ca3af]">
+                      <span className="rounded bg-[#131B2E] px-1.5 py-0.5 text-[11px] text-[#9FB0C7]">
                         {cand.rarity}
                       </span>
                       {cand.role && (
-                        <span className="rounded bg-[#1d2026] px-1.5 py-0.5 text-[11px] text-[#9ca3af]">
+                        <span className="rounded bg-[#131B2E] px-1.5 py-0.5 text-[11px] text-[#9FB0C7]">
                           {cand.role}
                         </span>
                       )}
                       {cand.isCurrent && (
-                        <span className="rounded bg-[#d4a44a]/15 px-2 py-0.5 text-[11px] font-medium text-[#ebd08c]">
+                        <span className="rounded bg-[#F59E0B]/20 px-2 py-0.5 text-[11px] font-semibold text-[#FCD34D]">
                           Одягнено зараз
+                        </span>
+                      )}
+                      {isSiblingEquipped && !cand.isCurrent && (
+                        <span className="rounded bg-[#38BDF8]/15 px-2 py-0.5 text-[11px] text-[#7DD3FC]">
+                          В іншому слоті цього героя (поміняє місцями)
                         </span>
                       )}
                     </div>
 
-                    <ul className="mt-1.5 flex flex-col gap-0.5 text-xs text-[#eceef2]/90">
+                    <ul className="mt-1.5 flex flex-col gap-0.5 text-xs text-[#9FB0C7]">
                       {cand.reasonsUa.map((reason) => (
-                        <li key={reason} className="text-[#9ca3af]">
-                          · {reason}
-                        </li>
+                        <li key={reason}>· {reason}</li>
                       ))}
                     </ul>
 
-                    <div className="mt-1.5 flex items-center gap-1.5 text-[11px] text-[#6b7280]">
-                      <MapPin size={12} strokeWidth={1.5} className="shrink-0" />
+                    <div className="mt-1.5 flex items-center gap-1.5 text-[11px] text-[#9FB0C7]">
+                      <MapPin
+                        size={12}
+                        strokeWidth={1.5}
+                        aria-hidden="true"
+                        className="shrink-0 text-[#F59E0B]"
+                      />
                       <span>Де вибити: {cand.dropSourceUa}</span>
                     </div>
                   </div>
@@ -286,15 +321,15 @@ export function SlotRankerModal({
                       <div
                         className={`font-mono-num text-sm font-semibold ${
                           isPositive
-                            ? 'text-[#5ec28b]'
+                            ? 'text-[#34D399]'
                             : isNegative
-                              ? 'text-[#e06c6c]'
-                              : 'text-[#9ca3af]'
+                              ? 'text-[#FDA4AF]'
+                              : 'text-[#9FB0C7]'
                         }`}
                       >
                         {formatSignedPct(cand.practicalDamageDeltaPct)} урону
                       </div>
-                      <div className="font-mono-num text-[11px] text-[#9ca3af]">
+                      <div className="font-mono-num text-[11px] text-[#9FB0C7]">
                         DPS {formatSignedPct(cand.sustainedDpsDeltaPct)} · EHP{' '}
                         {formatSignedPct(cand.ehpDeltaPct)}
                       </div>
@@ -310,10 +345,10 @@ export function SlotRankerModal({
                         });
                         onClose();
                       }}
-                      className={`h-8 rounded-lg px-3.5 text-xs font-medium transition-colors ${
+                      className={`min-h-10 rounded-xl px-4 text-xs font-bold transition-colors ${
                         cand.isCurrent
-                          ? 'border border-white/[0.12] bg-[#17191d] text-[#eceef2] hover:bg-[#232730]'
-                          : 'bg-[#eceef2] text-[#111214] hover:bg-white'
+                          ? 'border border-[#263554] bg-[#131B2E] text-[#F1F5F9] hover:bg-[#1A2540]'
+                          : 'bg-[#F59E0B] text-[#0B101B] hover:bg-[#FBBF24]'
                       }`}
                     >
                       {cand.isCurrent ? 'Оновити рол' : 'Одягнути'}

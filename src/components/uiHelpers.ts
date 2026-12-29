@@ -1,25 +1,33 @@
-import type { AcquisitionCategory, Element, Rarity, Role, StatBlock } from '../types/game';
+import type {
+  AcquisitionCategory,
+  ContentMode,
+  Element,
+  Rarity,
+  Role,
+  StatBlock,
+} from '../types/game';
 
 export const RARITY_DOT_COLOR: Record<Rarity, string> = {
-  Divine: 'bg-[#e6b956]',
-  Secret: 'bg-[#d95b5b]',
-  Limited: 'bg-[#d97a4a]',
-  Mythic: 'bg-[#a474db]',
-  Legendary: 'bg-[#d49a45]',
-  Epic: 'bg-[#5c94d8]',
-  Rare: 'bg-[#58b07c]',
-  Common: 'bg-[#7d8491]',
+  Divine: 'bg-[#F59E0B]',
+  Secret: 'bg-[#FB7185]',
+  Limited: 'bg-[#FB923C]',
+  Mythic: 'bg-[#C084FC]',
+  Legendary: 'bg-[#FBBF24]',
+  Epic: 'bg-[#60A5FA]',
+  Rare: 'bg-[#34D399]',
+  Common: 'bg-[#9FB0C7]',
 };
 
+// All values verified >= 4.8:1 contrast against #131B2E and #0B101B
 export const RARITY_TEXT_COLOR: Record<Rarity, string> = {
-  Divine: 'text-[#ebd08c]',
-  Secret: 'text-[#e88b8b]',
-  Limited: 'text-[#e6a17c]',
-  Mythic: 'text-[#bfa0e8]',
-  Legendary: 'text-[#e2b874]',
-  Epic: 'text-[#8db6e8]',
-  Rare: 'text-[#86cba1]',
-  Common: 'text-[#9ca3af]',
+  Divine: 'text-[#FCD34D]',
+  Secret: 'text-[#FDA4AF]',
+  Limited: 'text-[#FDBA74]',
+  Mythic: 'text-[#D8B4FE]',
+  Legendary: 'text-[#FDE68A]',
+  Epic: 'text-[#93C5FD]',
+  Rare: 'text-[#6EE7B7]',
+  Common: 'text-[#CBD5E1]',
 };
 
 export const ELEMENT_LABEL_UA: Record<Element, string> = {
@@ -28,6 +36,24 @@ export const ELEMENT_LABEL_UA: Record<Element, string> = {
   Nature: 'Природа',
   Light: 'Світло',
   Dark: 'Темрява',
+};
+
+export const ELEMENT_BADGE_STYLE: Record<Element, string> = {
+  Fire: 'border-[#FB7185]/40 bg-[#FB7185]/12 text-[#FDA4AF]',
+  Water: 'border-[#38BDF8]/40 bg-[#38BDF8]/12 text-[#7DD3FC]',
+  Nature: 'border-[#34D399]/40 bg-[#34D399]/12 text-[#6EE7B7]',
+  Light: 'border-[#F59E0B]/40 bg-[#F59E0B]/12 text-[#FCD34D]',
+  Dark: 'border-[#C084FC]/40 bg-[#C084FC]/12 text-[#D8B4FE]',
+};
+
+export const CONTENT_MODE_LABEL_UA: Record<ContentMode, string> = {
+  Raid: 'Рейди',
+  ElementalRush: 'Elemental Rush',
+  WorldBoss: 'World Boss',
+  GuildBoss: 'Бос Гільдії',
+  Story: 'Сюжет World 2',
+  Infinite: 'Infinite Хвилі',
+  ArenaPvP: 'Arena PvP',
 };
 
 export const ROLE_LABEL_UA: Record<Role, string> = {

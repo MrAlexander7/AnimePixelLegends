@@ -174,6 +174,31 @@ interface PreparedHero {
   heroStatuses: StatusInfliction[];
 }
 
+interface CatalogLookupCache {
+  heroMap: Map<string, HeroDef>;
+  gearMap: Map<string, GearDef>;
+  crestMap: Map<string, import('../types/game').CrestDef>;
+  petMap: Map<string, import('../types/game').PetDef>;
+  amuletMap: Map<string, import('../types/game').PetAmuletDef>;
+}
+
+const CATALOG_LOOKUP_CACHE = new WeakMap<GameCatalog, CatalogLookupCache>();
+
+function getCatalogLookups(catalog: GameCatalog): CatalogLookupCache {
+  let cached = CATALOG_LOOKUP_CACHE.get(catalog);
+  if (!cached) {
+    cached = {
+      heroMap: new Map(catalog.heroes.map((h) => [h.id, h])),
+      gearMap: new Map(catalog.gear.map((g) => [g.id, g])),
+      crestMap: new Map(catalog.crests.map((c) => [c.id, c])),
+      petMap: new Map(catalog.pets.map((p) => [p.id, p])),
+      amuletMap: new Map(catalog.petAmulets.map((a) => [a.id, a])),
+    };
+    CATALOG_LOOKUP_CACHE.set(catalog, cached);
+  }
+  return cached;
+}
+
 export function evaluateSquadAgainstBoss(
   squad: SquadLoadout,
   boss: BossDef,
@@ -184,11 +209,7 @@ export function evaluateSquadAgainstBoss(
     1,
     Number.isFinite(boss.durationSec) && boss.durationSec > 0 ? boss.durationSec : 120,
   );
-  const heroMap = new Map(catalog.heroes.map((h) => [h.id, h]));
-  const gearMap = new Map(catalog.gear.map((g) => [g.id, g]));
-  const crestMap = new Map(catalog.crests.map((c) => [c.id, c]));
-  const petMap = new Map(catalog.pets.map((p) => [p.id, p]));
-  const amuletMap = new Map(catalog.petAmulets.map((a) => [a.id, a]));
+  const { heroMap, gearMap, crestMap, petMap, amuletMap } = getCatalogLookups(catalog);
   const immSet = new Set(boss.immunities ?? []);
   const healMult = boss.healingMultiplier ?? 1;
 

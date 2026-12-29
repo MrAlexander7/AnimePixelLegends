@@ -1,5 +1,13 @@
 import { useEffect, useState } from 'react';
-import { Shield, SlidersHorizontal, Sparkles } from 'lucide-react';
+import {
+  ArrowLeftRight,
+  Link2,
+  Lock,
+  Shield,
+  SlidersHorizontal,
+  Sparkles,
+  Swords,
+} from 'lucide-react';
 import type { HeroCombatBreakdown } from '../engine/combatEngine';
 import { resolveGearStats } from '../engine/statCalculator';
 import type {
@@ -9,8 +17,10 @@ import type {
   RollGrade,
   SlotTarget,
   StatBlock,
+  TeamUpDef,
 } from '../types/game';
 import {
+  ELEMENT_BADGE_STYLE,
   ELEMENT_LABEL_UA,
   formatCompactNumber,
   RARITY_DOT_COLOR,
@@ -23,10 +33,12 @@ interface HeroSlotCardProps {
   slotIndex: number;
   slot: EquippedHeroSlot;
   breakdown: HeroCombatBreakdown;
-  isFrontline: boolean;
+  isFrontlineAnchor: boolean;
+  activeTeamUp?: TeamUpDef;
   teamTotalDps: number;
   catalog: GameCatalog;
   onUpdateHeroSlot: (patch: Partial<EquippedHeroSlot>) => void;
+  onSwapSlot: (targetSlotIndex: number) => void;
   onUpdateGear: (gearIndex: 0 | 1, nextGear: EquippedGear | null) => void;
   onOpenSlotPicker: (target: SlotTarget) => void;
 }
@@ -51,10 +63,12 @@ export function HeroSlotCard({
   slotIndex,
   slot,
   breakdown,
-  isFrontline,
+  isFrontlineAnchor,
+  activeTeamUp,
   teamTotalDps,
   catalog,
   onUpdateHeroSlot,
+  onSwapSlot,
   onUpdateGear,
   onOpenSlotPicker,
 }: HeroSlotCardProps) {
@@ -69,39 +83,78 @@ export function HeroSlotCard({
   const maxHeroLevel = heroDef?.canAwaken && slot.awakened ? 80 : 60;
   const crestDef = slot.crestId ? catalog.crests.find((c) => c.id === slot.crestId) : null;
   const dpsSharePct = teamTotalDps > 0 ? (breakdown.sustainedDps / teamTotalDps) * 100 : 0;
+  const isFrontRow = slotIndex < 2;
+  const swapTargetIdx = isFrontRow ? slotIndex + 2 : slotIndex - 2;
+  const isIneligible = breakdown.isEligibleForMode === false;
 
   return (
-    <article className="flex flex-col justify-between rounded-xl border border-white/[0.08] bg-[#17191d] p-5">
+    <article
+      className={`${
+        isFrontlineAnchor || activeTeamUp ? 'chamfer-card' : ''
+      } flex flex-col justify-between rounded-2xl border ${
+        isIneligible
+          ? 'border-[#FB7185]/60 bg-[#131B2E]'
+          : activeTeamUp
+            ? 'border-[#34D399]/45 bg-[#131B2E]'
+            : 'border-[#263554] bg-[#131B2E]'
+      } p-5 shadow-md`}
+    >
       <div>
-        {/* Slot Header & Hero Selector */}
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-xs text-[#9ca3af]">
-            <span className="font-mono-num text-[#6b7280]">Слот {slotIndex + 1}</span>
-            {isFrontline && (
-              <span className="inline-flex items-center gap-1 rounded bg-[#232730] px-2 py-0.5 text-[11px] font-medium text-[#eceef2]">
-                <Shield size={12} strokeWidth={1.5} />
-                Фронтлайн
+        {/* Slot Header & Row Swap */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-[#9FB0C7]">
+            <span className="font-mono-num font-semibold text-[#F1F5F9]">
+              Слот {slotIndex + 1}
+            </span>
+            {isFrontRow ? (
+              <span className="inline-flex items-center gap-1 rounded-md border border-[#F59E0B]/40 bg-[#F59E0B]/12 px-2 py-0.5 text-[11px] font-semibold text-[#FCD34D]">
+                <Shield size={11} strokeWidth={1.75} aria-hidden="true" />
+                <span>{isFrontlineAnchor ? 'Головний Танк' : 'Фронт'}</span>
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1 rounded-md border border-[#38BDF8]/35 bg-[#38BDF8]/10 px-2 py-0.5 text-[11px] font-semibold text-[#7DD3FC]">
+                <Swords size={11} strokeWidth={1.75} aria-hidden="true" />
+                <span>Беклайн</span>
               </span>
             )}
             {heroDef && (
               <>
-                <span>·</span>
                 <span>{ROLE_LABEL_UA[heroDef.role]}</span>
-                <span>·</span>
-                <span>{ELEMENT_LABEL_UA[heroDef.element]}</span>
+                <span
+                  className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${ELEMENT_BADGE_STYLE[heroDef.element]}`}
+                >
+                  {ELEMENT_LABEL_UA[heroDef.element]}
+                </span>
               </>
             )}
           </div>
-          {heroDef && (
-            <span className="font-mono-num text-xs text-[#9ca3af]">
-              {formatCompactNumber(breakdown.sustainedDps)}/с ({dpsSharePct.toFixed(0)}%)
-            </span>
-          )}
+
+          <div className="flex items-center gap-2">
+            {heroDef && (
+              <span className="font-mono-num text-xs font-medium text-[#F1F5F9]">
+                {formatCompactNumber(breakdown.sustainedDps)}/с ({dpsSharePct.toFixed(0)}%)
+              </span>
+            )}
+            <button
+              type="button"
+              title={`Поміняти місцями зі Слотом ${swapTargetIdx + 1} (${
+                isFrontRow ? 'у задню лінію' : 'у передню лінію'
+              })`}
+              onClick={() => onSwapSlot(swapTargetIdx)}
+              className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-[#263554] bg-[#0B101B] px-2 text-[11px] font-medium text-[#9FB0C7] hover:border-[#F59E0B]/60 hover:text-[#F1F5F9]"
+            >
+              <ArrowLeftRight size={12} strokeWidth={1.5} aria-hidden="true" />
+              <span>↔ Слот {swapTargetIdx + 1}</span>
+            </button>
+          </div>
         </div>
 
+        {/* Hero Dropdown */}
         <div className="mt-2.5 flex items-center gap-2">
           {heroDef && (
-            <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${RARITY_DOT_COLOR[heroDef.rarity]}`} />
+            <span
+              className={`h-2.5 w-2.5 shrink-0 rounded-full ${RARITY_DOT_COLOR[heroDef.rarity]}`}
+            />
           )}
           <select
             aria-label={`Герой слота ${slotIndex + 1}`}
@@ -109,25 +162,46 @@ export function HeroSlotCard({
             onChange={(e) =>
               onUpdateHeroSlot({ heroId: e.target.value ? e.target.value : null })
             }
-            className="h-9 w-full rounded-lg border border-white/[0.1] bg-[#111214] px-3 text-sm font-medium text-[#eceef2] focus:border-[#d4a44a] focus:outline-none"
+            className="min-h-11 w-full rounded-xl border border-[#263554] bg-[#0B101B] px-3 text-sm font-medium text-[#F1F5F9]"
           >
             <option value="">— Вибрати героя —</option>
             {catalog.heroes.map((h) => (
               <option key={h.id} value={h.id}>
                 {h.name}
-                {h.awakenedName ? ` → ${h.awakenedName}` : ''} [{h.rarity} · {h.role} · {h.element}]
+                {h.awakenedName ? ` → ${h.awakenedName}` : ''} [{h.rarity} · {h.role} ·{' '}
+                {h.element}]
               </option>
             ))}
           </select>
         </div>
 
+        {/* Active Team-Up Bond or Domain Lock Badge */}
+        {isIneligible && heroDef && (
+          <div className="mt-2 flex items-center gap-1.5 rounded-lg border border-[#FB7185]/45 bg-[#FB7185]/12 px-2.5 py-1.5 text-xs font-medium text-[#FDA4AF]">
+            <Lock size={13} strokeWidth={1.5} aria-hidden="true" />
+            <span>Заблоковано стихією домену Elemental Rush (0 DPS)</span>
+          </div>
+        )}
+
+        {activeTeamUp && !isIneligible && (
+          <div className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-[#34D399]/35 bg-[#34D399]/10 px-2.5 py-1.5 text-xs">
+            <span className="inline-flex items-center gap-1.5 font-semibold text-[#6EE7B7]">
+              <Link2 size={12} strokeWidth={1.75} aria-hidden="true" />
+              <span>Зв’язка: {activeTeamUp.name}</span>
+            </span>
+            <span className="font-mono-num font-semibold text-[#F1F5F9]">
+              +{activeTeamUp.bonusStats.atkPct ?? 0}% ATK
+            </span>
+          </div>
+        )}
+
         {heroDef && (
           <>
             {/* Level, Awakening, Limit Break Row */}
             <div className="mt-3 grid grid-cols-3 gap-2">
-              <label className="flex flex-col gap-1 rounded-lg border border-white/[0.06] bg-[#121418] px-2.5 py-1.5">
-                <span className="text-[11px] text-[#6b7280]">
-                  Рівень (макс {maxHeroLevel})
+              <label className="flex flex-col gap-1 rounded-xl border border-[#263554] bg-[#0B101B] px-2.5 py-1.5">
+                <span className="text-[11px] text-[#9FB0C7]">
+                  Рівень (≤{maxHeroLevel})
                 </span>
                 <input
                   type="number"
@@ -138,7 +212,12 @@ export function HeroSlotCard({
                     const raw = e.target.value;
                     setLevelDraft(raw);
                     const num = Number(raw);
-                    if (raw !== '' && Number.isFinite(num) && num >= 1 && num <= maxHeroLevel) {
+                    if (
+                      raw !== '' &&
+                      Number.isFinite(num) &&
+                      num >= 1 &&
+                      num <= maxHeroLevel
+                    ) {
                       onUpdateHeroSlot({ level: Math.round(num) });
                     }
                   }}
@@ -150,77 +229,89 @@ export function HeroSlotCard({
                     onUpdateHeroSlot({ level: clamped });
                     setLevelDraft(String(clamped));
                   }}
-                  className="font-mono-num w-full bg-transparent text-xs font-medium text-[#eceef2] focus:outline-none"
+                  className="font-mono-num w-full bg-transparent text-xs font-semibold text-[#F1F5F9] focus:outline-none"
                 />
               </label>
 
-              <label className="flex flex-col gap-1 rounded-lg border border-white/[0.06] bg-[#121418] px-2.5 py-1.5">
-                <span className="text-[11px] text-[#6b7280]">Limit Break</span>
+              <label className="flex flex-col gap-1 rounded-xl border border-[#263554] bg-[#0B101B] px-2.5 py-1.5">
+                <span className="text-[11px] text-[#9FB0C7]">Limit Break</span>
                 <select
                   value={slot.limitBreak}
-                  onChange={(e) => onUpdateHeroSlot({ limitBreak: Number(e.target.value) })}
-                  className="font-mono-num w-full bg-transparent text-xs font-medium text-[#eceef2] focus:outline-none"
+                  onChange={(e) =>
+                    onUpdateHeroSlot({ limitBreak: Number(e.target.value) })
+                  }
+                  className="font-mono-num w-full bg-transparent text-xs font-semibold text-[#F1F5F9] focus:outline-none"
                 >
                   {[0, 1, 2, 3, 4, 5].map((lb) => (
-                    <option key={lb} value={lb} className="bg-[#111214]">
+                    <option key={lb} value={lb} className="bg-[#0B101B]">
                       LB +{lb} (+{lb * 10}%)
                     </option>
                   ))}
                 </select>
               </label>
 
-              <div className="flex flex-col justify-center rounded-lg border border-white/[0.06] bg-[#121418] px-2.5 py-1.5">
-                <span className="text-[11px] text-[#6b7280]">Awakening</span>
+              <div className="flex flex-col justify-center rounded-xl border border-[#263554] bg-[#0B101B] px-2.5 py-1.5">
+                <span className="text-[11px] text-[#9FB0C7]">Awakening</span>
                 {heroDef.canAwaken ? (
                   <button
                     type="button"
                     onClick={() => onUpdateHeroSlot({ awakened: !slot.awakened })}
-                    className={`mt-0.5 inline-flex items-center gap-1 text-left text-xs font-medium ${
-                      slot.awakened ? 'text-[#d4a44a]' : 'text-[#9ca3af] hover:text-[#eceef2]'
+                    className={`mt-0.5 inline-flex items-center gap-1 text-left text-xs font-semibold ${
+                      slot.awakened
+                        ? 'text-[#FCD34D]'
+                        : 'text-[#9FB0C7] hover:text-[#F1F5F9]'
                     }`}
                   >
-                    <Sparkles size={12} strokeWidth={1.5} />
+                    <Sparkles size={12} strokeWidth={1.5} aria-hidden="true" />
                     <span>{slot.awakened ? 'Пробуджений' : 'Звичайний'}</span>
                   </button>
                 ) : (
                   <span
-                    title="За правилами гри Divine та Secret герої не мають форми пробудження"
-                    className="mt-0.5 text-[11px] text-[#6b7280]"
+                    title="Divine та Secret герої вже в максимальній формі від природи"
+                    className="mt-0.5 text-[11px] text-[#9FB0C7]"
                   >
-                    Макс від природи
+                    Макс форма
                   </span>
                 )}
               </div>
             </div>
 
             {slot.awakened && heroDef.awakenedName && (
-              <div className="mt-2 text-xs text-[#9ca3af]">
+              <div className="mt-2 text-xs text-[#9FB0C7]">
                 Форма пробудження:{' '}
-                <span className="font-medium text-[#eceef2]">{heroDef.awakenedName}</span>
+                <span className="font-semibold text-[#F1F5F9]">
+                  {heroDef.awakenedName}
+                </span>
               </div>
             )}
 
             {/* 2 Gear Slots */}
-            <div className="mt-4 flex flex-col gap-2.5">
+            <div className="mt-3.5 flex flex-col gap-2.5">
               {([0, 1] as const).map((gIdx) => {
                 const eq = slot.gear[gIdx];
                 const gDef = eq ? catalog.gear.find((g) => g.id === eq.gearId) : null;
                 const resolved = eq && gDef ? resolveGearStats(gDef, eq) : null;
-                const statPills = resolved ? summarizeStatBlockUa(resolved).slice(0, 4) : [];
+                const statPills = resolved
+                  ? summarizeStatBlockUa(resolved).slice(0, 4)
+                  : [];
                 const isOverrideOpen = openOverrideIdx === gIdx;
 
                 return (
                   <div
                     key={gIdx}
-                    className="rounded-lg border border-white/[0.07] bg-[#121418] p-3"
+                    className="rounded-xl border border-[#263554] bg-[#0B101B] p-3"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <button
                         type="button"
                         onClick={() =>
-                          onOpenSlotPicker({ kind: 'gear', heroIndex: slotIndex, gearIndex: gIdx })
+                          onOpenSlotPicker({
+                            kind: 'gear',
+                            heroIndex: slotIndex,
+                            gearIndex: gIdx,
+                          })
                         }
-                        className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                        className="flex min-h-9 min-w-0 flex-1 items-center gap-2 text-left"
                       >
                         {gDef ? (
                           <>
@@ -228,16 +319,16 @@ export function HeroSlotCard({
                               className={`h-2 w-2 shrink-0 rounded-full ${RARITY_DOT_COLOR[gDef.rarity]}`}
                             />
                             <span
-                              className={`truncate text-xs font-medium ${RARITY_TEXT_COLOR[gDef.rarity]} hover:underline`}
+                              className={`truncate text-xs font-semibold ${RARITY_TEXT_COLOR[gDef.rarity]} hover:underline`}
                             >
                               {gDef.name}
                             </span>
-                            <span className="font-mono-num shrink-0 rounded border border-white/[0.08] bg-[#17191d] px-1.5 py-0.5 text-[11px] text-[#eceef2]">
+                            <span className="font-mono-num shrink-0 rounded border border-[#263554] bg-[#131B2E] px-1.5 py-0.5 text-[11px] text-[#F1F5F9]">
                               {eq!.rollGrade} · +{eq!.upgradeLevel}
                             </span>
                           </>
                         ) : (
-                          <span className="text-xs text-[#9ca3af] hover:text-[#eceef2]">
+                          <span className="text-xs text-[#9FB0C7] hover:text-[#F1F5F9]">
                             + Вибрати спорядження (Слот {gIdx + 1})
                           </span>
                         )}
@@ -254,7 +345,7 @@ export function HeroSlotCard({
                                 rollGrade: e.target.value as RollGrade,
                               })
                             }
-                            className="font-mono-num h-7 rounded border border-white/[0.08] bg-[#17191d] px-1.5 text-xs text-[#eceef2] focus:border-[#d4a44a] focus:outline-none"
+                            className="font-mono-num min-h-8 rounded-lg border border-[#263554] bg-[#131B2E] px-1.5 text-xs text-[#F1F5F9]"
                           >
                             {GRADES.map((gr) => (
                               <option key={gr} value={gr}>
@@ -272,7 +363,7 @@ export function HeroSlotCard({
                                 upgradeLevel: Number(e.target.value),
                               })
                             }
-                            className="font-mono-num h-7 rounded border border-white/[0.08] bg-[#17191d] px-1.5 text-xs text-[#eceef2] focus:border-[#d4a44a] focus:outline-none"
+                            className="font-mono-num min-h-8 rounded-lg border border-[#263554] bg-[#131B2E] px-1.5 text-xs text-[#F1F5F9]"
                           >
                             {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((lvl) => (
                               <option key={lvl} value={lvl}>
@@ -284,8 +375,11 @@ export function HeroSlotCard({
                           <button
                             type="button"
                             title="Точні цифри зі статів предмета"
-                            onClick={() => setOpenOverrideIdx(isOverrideOpen ? null : gIdx)}
-                            className="inline-flex h-7 w-7 items-center justify-center rounded border border-white/[0.08] bg-[#17191d] text-[#9ca3af] hover:text-[#eceef2]"
+                            aria-label={`Налаштувати точні стати предмета ${gIdx + 1}`}
+                            onClick={() =>
+                              setOpenOverrideIdx(isOverrideOpen ? null : gIdx)
+                            }
+                            className="inline-flex min-h-8 min-w-8 items-center justify-center rounded-lg border border-[#263554] bg-[#131B2E] text-[#9FB0C7] hover:text-[#F1F5F9]"
                           >
                             <SlidersHorizontal size={13} strokeWidth={1.5} />
                           </button>
@@ -294,7 +388,7 @@ export function HeroSlotCard({
                     </div>
 
                     {statPills.length > 0 && (
-                      <div className="font-mono-num mt-1.5 flex flex-wrap gap-x-2.5 gap-y-1 text-[11px] text-[#9ca3af]">
+                      <div className="font-mono-num mt-1.5 flex flex-wrap gap-x-2.5 gap-y-1 text-[11px] text-[#9FB0C7]">
                         {statPills.map((p) => (
                           <span key={p}>{p}</span>
                         ))}
@@ -302,18 +396,21 @@ export function HeroSlotCard({
                     )}
 
                     {isOverrideOpen && eq && (
-                      <div className="mt-2.5 border-t border-white/[0.06] pt-2.5">
-                        <div className="mb-1.5 flex items-center justify-between text-[11px] text-[#9ca3af]">
-                          <span>Точні цифри з твого дропу (необов’язково)</span>
+                      <div className="mt-2.5 border-t border-[#263554] pt-2.5">
+                        <div className="mb-1.5 flex items-center justify-between text-[11px] text-[#9FB0C7]">
+                          <span>Точні цифри з вашого дропу</span>
                           {eq.customOverrides && (
                             <button
                               type="button"
                               onClick={() =>
-                                onUpdateGear(gIdx, { ...eq, customOverrides: undefined })
+                                onUpdateGear(gIdx, {
+                                  ...eq,
+                                  customOverrides: undefined,
+                                })
                               }
-                              className="text-[#d4a44a] hover:underline"
+                              className="text-[#FCD34D] hover:underline"
                             >
-                              Скинути до пресету
+                              Скинути
                             </button>
                           )}
                         </div>
@@ -323,9 +420,9 @@ export function HeroSlotCard({
                             return (
                               <label
                                 key={key}
-                                className="flex flex-col rounded border border-white/[0.06] bg-[#17191d] px-2 py-1"
+                                className="flex flex-col rounded border border-[#263554] bg-[#131B2E] px-2 py-1"
                               >
-                                <span className="truncate text-[10px] text-[#6b7280]">
+                                <span className="truncate text-[10px] text-[#9FB0C7]">
                                   {label}
                                 </span>
                                 <input
@@ -338,7 +435,9 @@ export function HeroSlotCard({
                                   value={val !== undefined ? val : ''}
                                   onChange={(e) => {
                                     const rawStr = e.target.value;
-                                    const nextOverrides = { ...(eq.customOverrides ?? {}) };
+                                    const nextOverrides = {
+                                      ...(eq.customOverrides ?? {}),
+                                    };
                                     if (rawStr === '') {
                                       delete nextOverrides[key];
                                     } else {
@@ -352,7 +451,7 @@ export function HeroSlotCard({
                                           : undefined,
                                     });
                                   }}
-                                  className="font-mono-num w-full bg-transparent text-xs text-[#eceef2] placeholder:text-[#4b5563] focus:outline-none"
+                                  className="font-mono-num w-full bg-transparent text-xs text-[#F1F5F9] placeholder:text-[#9FB0C7]/50 focus:outline-none"
                                 />
                               </label>
                             );
@@ -367,55 +466,62 @@ export function HeroSlotCard({
               {/* Crest Slot */}
               <button
                 type="button"
-                onClick={() => onOpenSlotPicker({ kind: 'crest', heroIndex: slotIndex })}
-                className="flex items-center justify-between rounded-lg border border-white/[0.07] bg-[#121418] px-3 py-2.5 text-left transition-colors hover:border-white/[0.16]"
+                onClick={() =>
+                  onOpenSlotPicker({ kind: 'crest', heroIndex: slotIndex })
+                }
+                className="flex min-h-11 items-center justify-between rounded-xl border border-[#263554] bg-[#0B101B] px-3 py-2 text-left transition-colors hover:border-[#F59E0B]/50"
               >
                 <div className="flex min-w-0 items-center gap-2">
-                  <span className="text-[11px] text-[#6b7280]">Крест:</span>
+                  <span className="text-xs text-[#9FB0C7]">Крест:</span>
                   {crestDef ? (
                     <>
                       <span
                         className={`h-2 w-2 shrink-0 rounded-full ${RARITY_DOT_COLOR[crestDef.rarity]}`}
                       />
                       <span
-                        className={`truncate text-xs font-medium ${RARITY_TEXT_COLOR[crestDef.rarity]}`}
+                        className={`truncate text-xs font-semibold ${RARITY_TEXT_COLOR[crestDef.rarity]}`}
                       >
                         {crestDef.name}
                       </span>
                     </>
                   ) : (
-                    <span className="text-xs text-[#9ca3af]">+ Вибрати Крест</span>
+                    <span className="text-xs text-[#9FB0C7]">+ Вибрати Крест</span>
                   )}
                 </div>
-                <span className="text-[11px] text-[#6b7280]">Порівняти</span>
+                <span className="text-xs text-[#FCD34D]">Порівняти</span>
               </button>
             </div>
           </>
         )}
       </div>
 
-      {/* Compact Final Stat Footer */}
+      {/* Final Hero Stats Footer */}
       {heroDef && (
-        <div className="font-mono-num mt-4 grid grid-cols-4 gap-2 border-t border-white/[0.06] pt-3 text-[11px] text-[#9ca3af]">
+        <div className="font-mono-num mt-4 grid grid-cols-4 gap-2 border-t border-[#263554] pt-3 text-[11px] text-[#9FB0C7]">
           <div>
-            <span className="block text-[10px] text-[#6b7280]">ATK</span>
-            <span className="text-[#eceef2]">{formatCompactNumber(breakdown.finalAtk)}</span>
+            <span className="block text-[10px]">ATK</span>
+            <span className="font-semibold text-[#F1F5F9]">
+              {formatCompactNumber(breakdown.finalAtk)}
+            </span>
           </div>
           <div>
-            <span className="block text-[10px] text-[#6b7280]">HP / Броня</span>
-            <span className="text-[#eceef2]">
+            <span className="block text-[10px]">HP / Броня</span>
+            <span className="font-semibold text-[#F1F5F9]">
               {formatCompactNumber(breakdown.finalHp)} · {Math.round(breakdown.finalDefPct)}%
             </span>
           </div>
           <div>
-            <span className="block text-[10px] text-[#6b7280]">Крит</span>
-            <span className="text-[#eceef2]">
-              {Math.round(breakdown.finalCritChancePct)}% / +{Math.round(breakdown.finalCritDmgPct)}%
+            <span className="block text-[10px]">Крит</span>
+            <span className="font-semibold text-[#F1F5F9]">
+              {Math.round(breakdown.finalCritChancePct)}% / +
+              {Math.round(breakdown.finalCritDmgPct)}%
             </span>
           </div>
           <div>
-            <span className="block text-[10px] text-[#6b7280]">Швидкість</span>
-            <span className="text-[#eceef2]">{breakdown.finalAtkSpeed.toFixed(2)}/с</span>
+            <span className="block text-[10px]">Швидкість</span>
+            <span className="font-semibold text-[#F1F5F9]">
+              {breakdown.finalAtkSpeed.toFixed(2)}/с
+            </span>
           </div>
         </div>
       )}

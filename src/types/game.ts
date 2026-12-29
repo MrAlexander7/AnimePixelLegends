@@ -351,9 +351,9 @@ export interface GameCatalog {
   pets: PetDef[];
   petAmulets: PetAmuletDef[];
   bosses: BossDef[];
-  teamUps?: TeamUpDef[];
-  kitchenFoods?: KitchenFoodDef[];
-  blueprints?: TeamBlueprintDef[];
+  teamUps: TeamUpDef[];
+  kitchenFoods: KitchenFoodDef[];
+  blueprints: TeamBlueprintDef[];
 }
 
 export type SlotTarget =

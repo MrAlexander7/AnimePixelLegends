@@ -70,12 +70,9 @@ function quickIndividualHeroScore(
   const isAwk = awakened && hero.canAwaken;
   const level = isAwk ? 80 : 60;
   const { baseAtk, baseHp } = resolveHeroBaseStats(hero, {
-    heroId: hero.id,
     level,
     awakened: isAwk,
     limitBreak: 0,
-    gear: [null, null],
-    crestId: null,
   });
 
   const elemMult = getElementMultiplier(hero.element, boss.element);
@@ -136,12 +133,9 @@ function quickIndividualHeroScore(
 function frontlinePlacementPriority(hero: HeroDef, awakened: boolean): number {
   const isAwk = awakened && hero.canAwaken;
   const { baseHp } = resolveHeroBaseStats(hero, {
-    heroId: hero.id,
     level: isAwk ? 80 : 60,
     awakened: isAwk,
     limitBreak: 0,
-    gear: [null, null],
-    crestId: null,
   });
   const roleBase = hero.role === 'Tank' ? 100_000 : hero.attackType === 'Melee' ? 30_000 : 0;
   const supportPenalty = hero.role === 'Support' && hero.attackType === 'Ranged' ? -15_000 : 0;
@@ -283,6 +277,7 @@ function buildEquippedSquadForTuple(
   ownedRoster: OwnedRoster,
   boss: BossDef,
   gearPool: GearDef[],
+  indivScores: Map<string, number>,
   allowedCrests: CrestDef[],
   bestPetId: string | null,
   bestAmuletId: string | null,
@@ -342,8 +337,7 @@ function buildEquippedSquadForTuple(
       const hB = orderedHeroes[idxB]!;
       const prio = (h: HeroDef, idx: number) => {
         if (idx === 0 && h.role === 'Tank') return 1000;
-        if (h.role === 'DPS')
-          return 500 + quickIndividualHeroScore(h, Boolean(ownedRoster.heroes[h.id]?.awakened), boss) * 0.01;
+        if (h.role === 'DPS') return 500 + (indivScores.get(h.id) ?? 0) * 0.01;
         if (h.role === 'Tank') return 300;
         return 200;
       };
@@ -634,22 +628,22 @@ export function autoBuildBestTeam(
   const sortByTierDesc = (a: GearDef, b: GearDef) =>
     (TIER_WEIGHT[b.tier] ?? 1) - (TIER_WEIGHT[a.tier] ?? 1);
   const trimmedGearPool: GearDef[] =
-    ownedGearRaw.length <= 36
+    ownedGearRaw.length <= 24
       ? ownedGearRaw
       : [
-          ...ownedGearRaw.filter((g) => g.role === 'DPS').sort(sortByTierDesc).slice(0, 16),
-          ...ownedGearRaw.filter((g) => g.role === 'Tank').sort(sortByTierDesc).slice(0, 10),
-          ...ownedGearRaw.filter((g) => g.role === 'Support').sort(sortByTierDesc).slice(0, 10),
+          ...ownedGearRaw.filter((g) => g.role === 'DPS').sort(sortByTierDesc).slice(0, 10),
+          ...ownedGearRaw.filter((g) => g.role === 'Tank').sort(sortByTierDesc).slice(0, 7),
+          ...ownedGearRaw.filter((g) => g.role === 'Support').sort(sortByTierDesc).slice(0, 7),
         ];
 
-  // Stage 1: Schwartzian transform O(N) scoring -> keep Top 6 finalists
+  // Stage 1: Schwartzian transform O(N) scoring -> keep Top 5 finalists
   const finalists = candidateTuples
     .map((tuple) => ({
       tuple,
       score: fastAnalyticalTupleScore(tuple, indivScores, teamUps, boss),
     }))
     .sort((a, b) => b.score - a.score)
-    .slice(0, 6)
+    .slice(0, 5)
     .map((x) => x.tuple);
 
   // Stage 2: Build full equipped squads and evaluate exact combat engine performance
@@ -664,6 +658,7 @@ export function autoBuildBestTeam(
       ownedRoster,
       boss,
       trimmedGearPool,
+      indivScores,
       allowedCrests,
       bestPet?.id ?? null,
       bestPet && bestAmulet ? bestAmulet.id : null,
