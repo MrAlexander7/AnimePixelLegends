@@ -105,4 +105,66 @@ describe('useAppStore & sanitizeSquadAgainstCatalog', () => {
     const exported = result.current.exportStateJson();
     expect(exported).toContain('custom-spring-amulet');
   });
+
+  it('filters malformed customEntities and invalid bossOverrides while round-tripping valid boss config on importStateJson (Fixes #1, #2, #10)', () => {
+    const { result } = renderHook(() => useAppStore());
+    const baseGearLen = result.current.effectiveCatalog.gear.length;
+
+    const payload = JSON.stringify({
+      version: 1,
+      squad: result.current.squad,
+      savedPresets: result.current.savedPresets,
+      activeBossId: 'siege-golem-raid',
+      bossOverrides: {
+        difficultyTier: 'Normal',
+        element: 'Water',
+        durationSec: -50,
+      },
+      customEntities: {
+        gear: [{ id: 'broken-gear-missing-fields' }],
+        heroes: [{ id: 'broken-hero' }],
+        petAmulets: [{ id: 'broken-amulet' }],
+      },
+    });
+
+    act(() => {
+      const res = result.current.importStateJson(payload);
+      expect(res.ok).toBe(true);
+    });
+
+    // Malformed custom items were rejected rather than crashing catalog consumers
+    expect(result.current.effectiveCatalog.gear.length).toBe(baseGearLen);
+    // Boss ID & valid overrides restored, invalid negative durationSec clamped/ignored
+    expect(result.current.activeBossId).toBe('siege-golem-raid');
+    expect(result.current.bossOverrides.difficultyTier).toBe('Normal');
+    expect(result.current.activeBoss.element).toBe('Water');
+    expect(result.current.activeBoss.durationSec).toBeGreaterThan(0);
+  });
+
+  it('enforces unique heroes across the 4 squad slots on updateHeroSlot and sanitizeSquadAgainstCatalog (Fix #4)', () => {
+    const dupRaw = {
+      id: 'dup-heroes',
+      name: 'Dup Heroes',
+      heroes: [
+        { heroId: 'soul-king', level: 60, awakened: false, limitBreak: 0, gear: [null, null], crestId: null },
+        { heroId: 'soul-king', level: 60, awakened: false, limitBreak: 0, gear: [null, null], crestId: null },
+        { heroId: 'crimson-lioness', level: 60, awakened: false, limitBreak: 0, gear: [null, null], crestId: null },
+        { heroId: null, level: 60, awakened: false, limitBreak: 0, gear: [null, null], crestId: null },
+      ],
+      pet: { petId: null, rollPercent: 100, stars: 0, shiny: false, amulet: null },
+    };
+
+    const sanitized = sanitizeSquadAgainstCatalog(dupRaw, DEFAULT_CATALOG);
+    expect(sanitized.heroes[0].heroId).toBe('soul-king');
+    expect(sanitized.heroes[1].heroId).toBeNull();
+
+    const { result } = renderHook(() => useAppStore());
+    // Soul King is in slot 1 of DEFAULT_STARTER_SQUAD; putting Soul King in slot 2 must clear slot 1 (or swap) so no duplicate exists
+    act(() => {
+      result.current.updateHeroSlot(2, { heroId: 'soul-king' });
+    });
+    const soulKingSlots = result.current.squad.heroes.filter((h) => h.heroId === 'soul-king');
+    expect(soulKingSlots).toHaveLength(1);
+    expect(result.current.squad.heroes[2].heroId).toBe('soul-king');
+  });
 });

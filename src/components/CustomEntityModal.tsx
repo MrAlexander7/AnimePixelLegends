@@ -20,18 +20,27 @@ export function CustomEntityModal({
   const [dropSourceUa, setDropSourceUa] = useState('Новий Рейд / Івент');
   const [passiveUa, setPassiveUa] = useState('Новий бонус із останнього оновлення гри');
 
-  // Gear stats
+  // DPS stats
   const [atkMax, setAtkMax] = useState(95);
   const [critChanceMax, setCritChanceMax] = useState(28);
   const [critDmgMax, setCritDmgMax] = useState(84);
   const [bossDmg, setBossDmg] = useState(15);
+
+  // Tank stats
   const [hpMax, setHpMax] = useState(1400);
   const [defMax, setDefMax] = useState(22);
+
+  // Support stats
+  const [energyGainMax, setEnergyGainMax] = useState(28);
+  const [healingMax, setHealingMax] = useState(34);
+  const [teamAuraAtk, setTeamAuraAtk] = useState(12);
 
   // Pet Amulet stats
   const [petBoostPct, setPetBoostPct] = useState(10);
   const [teamAtkPct, setTeamAtkPct] = useState(8);
   const [teamBossPct, setTeamBossPct] = useState(10);
+
+  const clampNonNeg = (n: number) => (Number.isFinite(n) ? Math.max(0, n) : 0);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -40,6 +49,16 @@ export function CustomEntityModal({
     const slug = `custom-${cleanName.toLowerCase().replace(/[^a-z0-9а-яіїєґ]+/gi, '-')}-${Date.now()}`;
 
     if (kind === 'gear') {
+      const safeHp = clampNonNeg(hpMax);
+      const safeDef = clampNonNeg(defMax);
+      const safeAtk = clampNonNeg(atkMax);
+      const safeCc = clampNonNeg(critChanceMax);
+      const safeCd = clampNonNeg(critDmgMax);
+      const safeBoss = clampNonNeg(bossDmg);
+      const safeEnergy = clampNonNeg(energyGainMax);
+      const safeHeal = clampNonNeg(healingMax);
+      const safeAuraAtk = clampNonNeg(teamAuraAtk);
+
       onAddGear({
         id: slug,
         name: cleanName,
@@ -53,30 +72,42 @@ export function CustomEntityModal({
         statRangesBase:
           role === 'Tank'
             ? {
-                hpFlat: [Math.round(hpMax * 0.65), hpMax],
-                defensePct: [Math.round(defMax * 0.65), defMax],
+                hpFlat: [Math.round(safeHp * 0.65), safeHp],
+                defensePct: [Math.round(safeDef * 0.65), safeDef],
               }
-            : {
-                atkFlat: [Math.round(atkMax * 0.65), atkMax],
-                critChancePct: [Math.round(critChanceMax * 0.65), critChanceMax],
-                critDmgPct: [Math.round(critDmgMax * 0.65), critDmgMax],
-                ...(bossDmg > 0 ? { bossDmgPct: [bossDmg, bossDmg] } : {}),
-              },
+            : role === 'Support'
+              ? {
+                  hpFlat: [Math.round(safeHp * 0.4), Math.round(safeHp * 0.65)],
+                  energyGainPct: [Math.round(safeEnergy * 0.65), safeEnergy],
+                  healingPct: [Math.round(safeHeal * 0.65), safeHeal],
+                }
+              : {
+                  atkFlat: [Math.round(safeAtk * 0.65), safeAtk],
+                  critChancePct: [Math.round(safeCc * 0.65), safeCc],
+                  critDmgPct: [Math.round(safeCd * 0.65), safeCd],
+                  ...(safeBoss > 0 ? { bossDmgPct: [safeBoss, safeBoss] } : {}),
+                },
+        ...(role === 'Support' && safeAuraAtk > 0
+          ? { teamAura: { atkPct: safeAuraAtk } }
+          : {}),
         passiveUa: passiveUa.trim() || 'Кастомна пасивка',
         tagsUa: ['кастом', 'нове'],
         isCustom: true,
       });
     } else {
+      const safePetBoost = clampNonNeg(petBoostPct);
+      const safeTeamAtk = clampNonNeg(teamAtkPct);
+      const safeTeamBoss = clampNonNeg(teamBossPct);
       onAddPetAmulet({
         id: slug,
         name: cleanName,
         rarity,
         acquisitionCategory: 'Event',
         dropSourceUa: dropSourceUa.trim() || 'Додано користувачем',
-        petStatMultiplierPct: petBoostPct,
+        petStatMultiplierPct: safePetBoost,
         teamModifiers: {
-          ...(teamAtkPct > 0 ? { atkPct: teamAtkPct } : {}),
-          ...(teamBossPct > 0 ? { bossDmgPct: teamBossPct } : {}),
+          ...(safeTeamAtk > 0 ? { atkPct: safeTeamAtk } : {}),
+          ...(safeTeamBoss > 0 ? { bossDmgPct: safeTeamBoss } : {}),
         },
         recommendedRoles: [role],
         summaryUa: passiveUa.trim() || 'Кастомний амулет пета',
@@ -90,6 +121,9 @@ export function CustomEntityModal({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
       <form
+        role="dialog"
+        aria-modal="true"
+        aria-label="Додати нову річ у базу"
         onSubmit={handleSubmit}
         className="w-full max-w-lg rounded-2xl border border-white/[0.1] bg-[#17191d] p-6 shadow-2xl"
       >
@@ -148,6 +182,7 @@ export function CustomEntityModal({
             <label className="flex flex-col gap-1">
               <span className="text-[#9ca3af]">Рідкість</span>
               <select
+                aria-label="Рідкість"
                 value={rarity}
                 onChange={(e) => setRarity(e.target.value as Rarity)}
                 className="h-9 rounded-lg border border-white/[0.1] bg-[#111214] px-3 text-[#eceef2]"
@@ -165,6 +200,7 @@ export function CustomEntityModal({
             <label className="flex flex-col gap-1">
               <span className="text-[#9ca3af]">Основна роль</span>
               <select
+                aria-label="Основна роль"
                 value={role}
                 onChange={(e) => setRole(e.target.value as Role)}
                 className="h-9 rounded-lg border border-white/[0.1] bg-[#111214] px-3 text-[#eceef2]"
@@ -193,6 +229,7 @@ export function CustomEntityModal({
                   <span className="text-[#9ca3af]">Макс базовий HP (+0 S/X)</span>
                   <input
                     type="number"
+                    min={0}
                     value={hpMax}
                     onChange={(e) => setHpMax(Number(e.target.value))}
                     className="font-mono-num h-9 rounded-lg border border-white/[0.1] bg-[#111214] px-3 text-[#eceef2]"
@@ -202,8 +239,43 @@ export function CustomEntityModal({
                   <span className="text-[#9ca3af]">Макс базова Броня % (+0)</span>
                   <input
                     type="number"
+                    min={0}
                     value={defMax}
                     onChange={(e) => setDefMax(Number(e.target.value))}
+                    className="font-mono-num h-9 rounded-lg border border-white/[0.1] bg-[#111214] px-3 text-[#eceef2]"
+                  />
+                </label>
+              </div>
+            ) : role === 'Support' ? (
+              <div className="grid grid-cols-3 gap-2.5">
+                <label className="flex flex-col gap-1">
+                  <span className="text-[#9ca3af]">Макс Energy Gain %</span>
+                  <input
+                    aria-label="Макс Energy Gain %"
+                    type="number"
+                    min={0}
+                    value={energyGainMax}
+                    onChange={(e) => setEnergyGainMax(Number(e.target.value))}
+                    className="font-mono-num h-9 rounded-lg border border-white/[0.1] bg-[#111214] px-3 text-[#eceef2]"
+                  />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="text-[#9ca3af]">Макс Лікування %</span>
+                  <input
+                    type="number"
+                    min={0}
+                    value={healingMax}
+                    onChange={(e) => setHealingMax(Number(e.target.value))}
+                    className="font-mono-num h-9 rounded-lg border border-white/[0.1] bg-[#111214] px-3 text-[#eceef2]"
+                  />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="text-[#9ca3af]">Аура ATK пачці %</span>
+                  <input
+                    type="number"
+                    min={0}
+                    value={teamAuraAtk}
+                    onChange={(e) => setTeamAuraAtk(Number(e.target.value))}
                     className="font-mono-num h-9 rounded-lg border border-white/[0.1] bg-[#111214] px-3 text-[#eceef2]"
                   />
                 </label>
@@ -214,6 +286,7 @@ export function CustomEntityModal({
                   <span className="text-[#9ca3af]">Макс ATK (+0 S/X)</span>
                   <input
                     type="number"
+                    min={0}
                     value={atkMax}
                     onChange={(e) => setAtkMax(Number(e.target.value))}
                     className="font-mono-num h-9 rounded-lg border border-white/[0.1] bg-[#111214] px-3 text-[#eceef2]"
@@ -223,6 +296,7 @@ export function CustomEntityModal({
                   <span className="text-[#9ca3af]">Бонус по босах %</span>
                   <input
                     type="number"
+                    min={0}
                     value={bossDmg}
                     onChange={(e) => setBossDmg(Number(e.target.value))}
                     className="font-mono-num h-9 rounded-lg border border-white/[0.1] bg-[#111214] px-3 text-[#eceef2]"
@@ -232,6 +306,7 @@ export function CustomEntityModal({
                   <span className="text-[#9ca3af]">Макс Крит Шанс %</span>
                   <input
                     type="number"
+                    min={0}
                     value={critChanceMax}
                     onChange={(e) => setCritChanceMax(Number(e.target.value))}
                     className="font-mono-num h-9 rounded-lg border border-white/[0.1] bg-[#111214] px-3 text-[#eceef2]"
@@ -241,6 +316,7 @@ export function CustomEntityModal({
                   <span className="text-[#9ca3af]">Макс Крит Урон %</span>
                   <input
                     type="number"
+                    min={0}
                     value={critDmgMax}
                     onChange={(e) => setCritDmgMax(Number(e.target.value))}
                     className="font-mono-num h-9 rounded-lg border border-white/[0.1] bg-[#111214] px-3 text-[#eceef2]"
@@ -254,6 +330,7 @@ export function CustomEntityModal({
                 <span className="text-[#9ca3af]">Буст пета %</span>
                 <input
                   type="number"
+                  min={0}
                   value={petBoostPct}
                   onChange={(e) => setPetBoostPct(Number(e.target.value))}
                   className="font-mono-num h-9 rounded-lg border border-white/[0.1] bg-[#111214] px-3 text-[#eceef2]"
@@ -263,6 +340,7 @@ export function CustomEntityModal({
                 <span className="text-[#9ca3af]">ATK команді %</span>
                 <input
                   type="number"
+                  min={0}
                   value={teamAtkPct}
                   onChange={(e) => setTeamAtkPct(Number(e.target.value))}
                   className="font-mono-num h-9 rounded-lg border border-white/[0.1] bg-[#111214] px-3 text-[#eceef2]"
@@ -272,6 +350,7 @@ export function CustomEntityModal({
                 <span className="text-[#9ca3af]">Boss DMG %</span>
                 <input
                   type="number"
+                  min={0}
                   value={teamBossPct}
                   onChange={(e) => setTeamBossPct(Number(e.target.value))}
                   className="font-mono-num h-9 rounded-lg border border-white/[0.1] bg-[#111214] px-3 text-[#eceef2]"

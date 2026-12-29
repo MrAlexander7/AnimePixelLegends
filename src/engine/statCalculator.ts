@@ -66,13 +66,13 @@ export function resolveGearStats(gearDef: GearDef, equipped: EquippedGear): Stat
     if (max10Range) {
       const [min10, max10] = max10Range;
       const max10Rolled = min10 + (max10 - min10) * r;
-      stats[key] = baseRolled + (max10Rolled - baseRolled) * u;
+      stats[key] = Math.max(0, baseRolled + (max10Rolled - baseRolled) * u);
     } else if (min0 === max0 && key === 'bossDmgPct') {
       // Fixed innate passive boss dmg tag
-      stats[key] = baseRolled;
+      stats[key] = Math.max(0, baseRolled);
     } else {
       // Standard +10% base stat per limit-break / upgrade step up to +10
-      stats[key] = baseRolled * (1 + 0.1 * lvl);
+      stats[key] = Math.max(0, baseRolled * (1 + 0.1 * lvl));
     }
   }
 

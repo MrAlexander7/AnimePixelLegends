@@ -1,31 +1,53 @@
-import { AlertTriangle, CheckCircle2, ArrowRight, MapPin } from 'lucide-react';
-import type { DiagnosticFinding } from '../engine/advisorEngine';
+import { AlertTriangle, CheckCircle2, ArrowRight, MapPin, TrendingUp } from 'lucide-react';
+import type { DiagnosticFinding, SquadUpgradeTip } from '../engine/advisorEngine';
 import type { SlotTarget } from '../types/game';
 import { formatSignedPct } from './uiHelpers';
 
 interface DiagnosticsPanelProps {
   findings: DiagnosticFinding[];
+  topUpgrades: SquadUpgradeTip[];
   onApplyReplacement: (target: SlotTarget, entityId: string) => void;
   onOpenSlotPicker: (target: SlotTarget) => void;
 }
 
 export function DiagnosticsPanel({
   findings,
+  topUpgrades,
   onApplyReplacement,
   onOpenSlotPicker,
 }: DiagnosticsPanelProps) {
   if (findings.length === 0) {
     return (
-      <section className="flex items-center justify-between rounded-xl border border-white/[0.08] bg-[#17191d] px-5 py-3.5">
-        <div className="flex items-center gap-2.5 text-sm text-[#eceef2]">
-          <CheckCircle2 size={16} strokeWidth={1.5} className="text-[#5ec28b]" />
-          <span>
-            Критичних конфліктів у збірці немає — всі пасивки працюють, ролі збігаються і танк витримує бій
+      <section className="rounded-xl border border-white/[0.08] bg-[#17191d] px-5 py-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 text-sm text-[#eceef2]">
+            <CheckCircle2 size={16} strokeWidth={1.5} className="text-[#5ec28b]" />
+            <span>
+              Критичних конфліктів у збірці немає — всі пасивки працюють, ролі збігаються і танк витримує бій
+            </span>
+          </div>
+          <span className="text-xs text-[#6b7280]">
+            Натисни на будь-який слот нижче, щоб знайти апгрейд за % імпакту
           </span>
         </div>
-        <span className="text-xs text-[#6b7280]">
-          Натисни на будь-який слот нижче, щоб знайти апгрейд за % імпакту
-        </span>
+        {topUpgrades.length > 0 && (
+          <div className="mt-3 grid grid-cols-1 gap-2 border-t border-white/[0.06] pt-3 md:grid-cols-3">
+            {topUpgrades.map((tip) => (
+              <div
+                key={tip.id}
+                className="flex items-center justify-between gap-2 rounded-lg border border-white/[0.06] bg-[#121418] px-3 py-2 text-xs"
+              >
+                <div className="min-w-0">
+                  <div className="truncate font-medium text-[#eceef2]">{tip.titleUa}</div>
+                  <div className="truncate text-[11px] text-[#9ca3af]">{tip.detailUa}</div>
+                </div>
+                <span className="font-mono-num shrink-0 font-medium text-[#5ec28b]">
+                  {formatSignedPct(tip.gainPct)}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
       </section>
     );
   }
@@ -132,6 +154,31 @@ export function DiagnosticsPanel({
           );
         })}
       </div>
+
+      {topUpgrades.length > 0 && (
+        <div className="mt-4 border-t border-white/[0.06] pt-3.5">
+          <div className="mb-2 flex items-center gap-1.5 text-xs text-[#9ca3af]">
+            <TrendingUp size={14} strokeWidth={1.5} />
+            <span>Топ точки подальшого росту команди (заточка до +10 / амулет / пробудження)</span>
+          </div>
+          <div className="grid grid-cols-1 gap-2 md:grid-cols-3">
+            {topUpgrades.map((tip) => (
+              <div
+                key={tip.id}
+                className="flex items-center justify-between gap-2 rounded-lg border border-white/[0.06] bg-[#121418] px-3 py-2 text-xs"
+              >
+                <div className="min-w-0">
+                  <div className="truncate font-medium text-[#eceef2]">{tip.titleUa}</div>
+                  <div className="truncate text-[11px] text-[#9ca3af]">{tip.detailUa}</div>
+                </div>
+                <span className="font-mono-num shrink-0 font-medium text-[#5ec28b]">
+                  {formatSignedPct(tip.gainPct)}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </section>
   );
 }

@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { Star, Sparkles } from 'lucide-react';
 import type { SquadEvaluation } from '../engine/combatEngine';
 import type { EquippedPet, GameCatalog, SlotTarget } from '../types/game';
@@ -35,6 +36,11 @@ export function PetSlotCard({
   const amuletDef = pet.amulet?.amuletId
     ? catalog.petAmulets.find((a) => a.id === pet.amulet!.amuletId)
     : null;
+
+  const [rollDraft, setRollDraft] = useState(String(pet.rollPercent));
+  useEffect(() => {
+    setRollDraft(String(pet.rollPercent));
+  }, [pet.rollPercent]);
 
   return (
     <section className="rounded-xl border border-white/[0.08] bg-[#17191d] p-5">
@@ -112,8 +118,23 @@ export function PetSlotCard({
               type="number"
               min={75}
               max={125}
-              value={pet.rollPercent}
-              onChange={(e) => onUpdatePet({ rollPercent: Number(e.target.value) })}
+              value={rollDraft}
+              onChange={(e) => {
+                const raw = e.target.value;
+                setRollDraft(raw);
+                const num = Number(raw);
+                if (raw !== '' && Number.isFinite(num) && num >= 75 && num <= 125) {
+                  onUpdatePet({ rollPercent: Math.round(num) });
+                }
+              }}
+              onBlur={() => {
+                const num = Number(rollDraft);
+                const clamped = Number.isFinite(num)
+                  ? Math.max(75, Math.min(125, Math.round(num)))
+                  : pet.rollPercent;
+                onUpdatePet({ rollPercent: clamped });
+                setRollDraft(String(clamped));
+              }}
               className="font-mono-num w-12 bg-transparent text-xs font-medium text-[#eceef2] focus:outline-none"
             />
             <div className="flex gap-0.5">

@@ -151,6 +151,10 @@ export function evaluateSquadAgainstBoss(
   boss: BossDef,
   catalog: GameCatalog,
 ): SquadEvaluation {
+  const safeDurationSec = Math.max(
+    1,
+    Number.isFinite(boss.durationSec) && boss.durationSec > 0 ? boss.durationSec : 120,
+  );
   const heroMap = new Map(catalog.heroes.map((h) => [h.id, h]));
   const gearMap = new Map(catalog.gear.map((g) => [g.id, g]));
   const crestMap = new Map(catalog.crests.map((c) => [c.id, c]));
@@ -212,6 +216,20 @@ export function evaluateSquadAgainstBoss(
     if (g1Def && g1Eq) rawGearStats = addStatBlocks(rawGearStats, resolveGearStats(g1Def, g1Eq));
 
     const duplicateGearWarning = Boolean(g0Def && g1Def && g0Def.id === g1Def.id);
+    // Deduplicate fixed innate passive bossDmgPct when two identical weapons are equipped on the same hero
+    if (
+      duplicateGearWarning &&
+      g1Def &&
+      g1Eq &&
+      g1Def.statRangesBase.bossDmgPct &&
+      g1Def.statRangesBase.bossDmgPct[0] === g1Def.statRangesBase.bossDmgPct[1] &&
+      g1Eq.customOverrides?.bossDmgPct === undefined
+    ) {
+      rawGearStats.bossDmgPct = Math.max(
+        0,
+        (rawGearStats.bossDmgPct ?? 0) - g1Def.statRangesBase.bossDmgPct[0],
+      );
+    }
     const uniqueGearDefs: GearDef[] = duplicateGearWarning
       ? g0Def
         ? [g0Def]
@@ -417,7 +435,7 @@ export function evaluateSquadAgainstBoss(
     let avgRampAtkPct = 0;
     for (const g of ph.uniqueGearDefs) {
       if (g.rampBonus) {
-        const totalHits = Math.max(1, boss.durationSec * finalAtkSpeed);
+        const totalHits = Math.max(1, safeDurationSec * finalAtkSpeed);
         const hitsToCap = g.rampBonus.maxAtkPct / Math.max(0.1, g.rampBonus.atkPctPerHit);
         avgRampAtkPct +=
           totalHits <= hitsToCap
@@ -546,15 +564,15 @@ export function evaluateSquadAgainstBoss(
   const frontlinePoolHp = frontline.finalHp * frontline.selfReviveMult * waveResurrectMult;
   const netDrainPerSec = Math.max(1, mitigatedBossDps - (teamHealHps + lifestealHps));
   const rawSurvivalSec = frontlinePoolHp / netDrainPerSec;
-  const expectedSurvivalSec = Math.min(boss.durationSec, rawSurvivalSec);
-  const survivesFullFight = rawSurvivalSec >= boss.durationSec;
+  const expectedSurvivalSec = Math.min(safeDurationSec, rawSurvivalSec);
+  const survivesFullFight = rawSurvivalSec >= safeDurationSec;
 
   const graceSec = survivesFullFight
     ? 0
-    : Math.min(boss.durationSec - expectedSurvivalSec, 8);
+    : Math.min(safeDurationSec - expectedSurvivalSec, 8);
   const practicalDamageFactor = survivesFullFight
     ? 1.0
-    : Math.max(0.05, (expectedSurvivalSec + graceSec * 0.45) / boss.durationSec);
+    : Math.max(0.05, (expectedSurvivalSec + graceSec * 0.45) / safeDurationSec);
 
   // Pet Active DPS scales from average active hero ATK
   const avgHeroAtk =
@@ -572,7 +590,7 @@ export function evaluateSquadAgainstBoss(
   const teamSustainedDps =
     breakdowns.reduce((sum, b) => sum + b.sustainedDps, 0) + petDps;
   const practicalTotalBossDamage =
-    teamSustainedDps * boss.durationSec * practicalDamageFactor;
+    teamSustainedDps * safeDurationSec * practicalDamageFactor;
 
   return {
     teamSustainedDps,

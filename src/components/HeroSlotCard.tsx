@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Shield, SlidersHorizontal, ChevronDown, ChevronUp, Sparkles } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Shield, SlidersHorizontal, Sparkles } from 'lucide-react';
 import type { HeroCombatBreakdown } from '../engine/combatEngine';
 import { resolveGearStats } from '../engine/statCalculator';
 import type {
@@ -38,9 +38,13 @@ const OVERRIDE_FIELDS: { key: keyof StatBlock; label: string }[] = [
   { key: 'critDmgPct', label: 'Крит Урон %' },
   { key: 'atkSpeedPct', label: 'Швидкість %' },
   { key: 'specialDmgPct', label: 'Special %' },
+  { key: 'bossDmgPct', label: 'Бос Урон %' },
   { key: 'hpFlat', label: 'HP' },
   { key: 'defensePct', label: 'Броня %' },
   { key: 'dodgePct', label: 'Ухилення %' },
+  { key: 'energyGainPct', label: 'Енергія %' },
+  { key: 'healingPct', label: 'Хіл %' },
+  { key: 'lifestealPct', label: 'Вампіризм %' },
 ];
 
 export function HeroSlotCard({
@@ -55,8 +59,14 @@ export function HeroSlotCard({
   onOpenSlotPicker,
 }: HeroSlotCardProps) {
   const [openOverrideIdx, setOpenOverrideIdx] = useState<0 | 1 | null>(null);
+  const [levelDraft, setLevelDraft] = useState(String(slot.level));
+
+  useEffect(() => {
+    setLevelDraft(String(slot.level));
+  }, [slot.level]);
 
   const heroDef = slot.heroId ? catalog.heroes.find((h) => h.id === slot.heroId) : null;
+  const maxHeroLevel = heroDef?.canAwaken && slot.awakened ? 80 : 60;
   const crestDef = slot.crestId ? catalog.crests.find((c) => c.id === slot.crestId) : null;
   const dpsSharePct = teamTotalDps > 0 ? (breakdown.sustainedDps / teamTotalDps) * 100 : 0;
 
@@ -117,14 +127,29 @@ export function HeroSlotCard({
             <div className="mt-3 grid grid-cols-3 gap-2">
               <label className="flex flex-col gap-1 rounded-lg border border-white/[0.06] bg-[#121418] px-2.5 py-1.5">
                 <span className="text-[11px] text-[#6b7280]">
-                  Рівень (макс {heroDef.canAwaken && slot.awakened ? 80 : 60})
+                  Рівень (макс {maxHeroLevel})
                 </span>
                 <input
                   type="number"
                   min={1}
-                  max={heroDef.canAwaken && slot.awakened ? 80 : 60}
-                  value={slot.level}
-                  onChange={(e) => onUpdateHeroSlot({ level: Number(e.target.value) })}
+                  max={maxHeroLevel}
+                  value={levelDraft}
+                  onChange={(e) => {
+                    const raw = e.target.value;
+                    setLevelDraft(raw);
+                    const num = Number(raw);
+                    if (raw !== '' && Number.isFinite(num) && num >= 1 && num <= maxHeroLevel) {
+                      onUpdateHeroSlot({ level: Math.round(num) });
+                    }
+                  }}
+                  onBlur={() => {
+                    const num = Number(levelDraft);
+                    const clamped = Number.isFinite(num)
+                      ? Math.max(1, Math.min(maxHeroLevel, Math.round(num)))
+                      : slot.level;
+                    onUpdateHeroSlot({ level: clamped });
+                    setLevelDraft(String(clamped));
+                  }}
                   className="font-mono-num w-full bg-transparent text-xs font-medium text-[#eceef2] focus:outline-none"
                 />
               </label>
@@ -263,11 +288,6 @@ export function HeroSlotCard({
                             className="inline-flex h-7 w-7 items-center justify-center rounded border border-white/[0.08] bg-[#17191d] text-[#9ca3af] hover:text-[#eceef2]"
                           >
                             <SlidersHorizontal size={13} strokeWidth={1.5} />
-                            {isOverrideOpen ? (
-                              <ChevronUp size={11} className="sr-only" />
-                            ) : (
-                              <ChevronDown size={11} className="sr-only" />
-                            )}
                           </button>
                         </div>
                       )}

@@ -4,6 +4,7 @@ import { resolveGearStats } from '../engine/statCalculator';
 import type {
   AcquisitionCategory,
   GameCatalog,
+  Rarity,
   Role,
   RollGrade,
   SlotTarget,
@@ -44,6 +45,7 @@ export function WikiCodexView({
   const [category, setCategory] = useState<CodexCategory>('gear');
   const [query, setQuery] = useState('');
   const [roleFilter, setRoleFilter] = useState<'ALL' | Role>('ALL');
+  const [rarityFilter, setRarityFilter] = useState<'ALL' | Rarity>('ALL');
   const [sourceFilter, setSourceFilter] = useState<'ALL' | AcquisitionCategory>('ALL');
   const [previewGrade, setPreviewGrade] = useState<RollGrade>('S');
   const [previewLevel, setPreviewLevel] = useState<number>(10);
@@ -61,6 +63,7 @@ export function WikiCodexView({
   const filteredGear = useMemo(() => {
     return catalog.gear.filter((g) => {
       if (roleFilter !== 'ALL' && g.role !== roleFilter) return false;
+      if (rarityFilter !== 'ALL' && g.rarity !== rarityFilter) return false;
       if (sourceFilter !== 'ALL' && g.acquisitionCategory !== sourceFilter) return false;
       if (!q) return true;
       return (
@@ -71,11 +74,12 @@ export function WikiCodexView({
         g.tagsUa.some((t) => t.toLowerCase().includes(q))
       );
     });
-  }, [catalog.gear, q, roleFilter, sourceFilter]);
+  }, [catalog.gear, q, rarityFilter, roleFilter, sourceFilter]);
 
   const filteredHeroes = useMemo(() => {
     return catalog.heroes.filter((h) => {
       if (roleFilter !== 'ALL' && h.role !== roleFilter) return false;
+      if (rarityFilter !== 'ALL' && h.rarity !== rarityFilter) return false;
       if (!q) return true;
       return (
         h.name.toLowerCase().includes(q) ||
@@ -85,11 +89,12 @@ export function WikiCodexView({
         h.tagsUa.some((t) => t.toLowerCase().includes(q))
       );
     });
-  }, [catalog.heroes, q, roleFilter]);
+  }, [catalog.heroes, q, rarityFilter, roleFilter]);
 
   const filteredCrests = useMemo(() => {
     return catalog.crests.filter((c) => {
       if (roleFilter !== 'ALL' && !c.recommendedRoles.includes(roleFilter)) return false;
+      if (rarityFilter !== 'ALL' && c.rarity !== rarityFilter) return false;
       if (!q) return true;
       return (
         c.name.toLowerCase().includes(q) ||
@@ -97,11 +102,12 @@ export function WikiCodexView({
         c.summaryUa.toLowerCase().includes(q)
       );
     });
-  }, [catalog.crests, q, roleFilter]);
+  }, [catalog.crests, q, rarityFilter, roleFilter]);
 
   const filteredPets = useMemo(() => {
     return catalog.pets.filter((p) => {
       if (roleFilter !== 'ALL' && p.role !== roleFilter) return false;
+      if (rarityFilter !== 'ALL' && p.rarity !== rarityFilter) return false;
       if (sourceFilter !== 'ALL' && p.acquisitionCategory !== sourceFilter) return false;
       if (!q) return true;
       return (
@@ -111,11 +117,12 @@ export function WikiCodexView({
         p.tagsUa.some((t) => t.toLowerCase().includes(q))
       );
     });
-  }, [catalog.pets, q, roleFilter, sourceFilter]);
+  }, [catalog.pets, q, rarityFilter, roleFilter, sourceFilter]);
 
   const filteredAmulets = useMemo(() => {
     return catalog.petAmulets.filter((a) => {
       if (roleFilter !== 'ALL' && !a.recommendedRoles.includes(roleFilter)) return false;
+      if (rarityFilter !== 'ALL' && a.rarity !== rarityFilter) return false;
       if (sourceFilter !== 'ALL' && a.acquisitionCategory !== sourceFilter) return false;
       if (!q) return true;
       return (
@@ -125,7 +132,7 @@ export function WikiCodexView({
         a.tagsUa.some((t) => t.toLowerCase().includes(q))
       );
     });
-  }, [catalog.petAmulets, q, roleFilter, sourceFilter]);
+  }, [catalog.petAmulets, q, rarityFilter, roleFilter, sourceFilter]);
 
   return (
     <div className="flex flex-col gap-5">
@@ -213,6 +220,22 @@ export function WikiCodexView({
               </button>
             ))}
           </div>
+
+          <select
+            aria-label="Фільтр за рідкістю"
+            value={rarityFilter}
+            onChange={(e) => setRarityFilter(e.target.value as 'ALL' | Rarity)}
+            className="h-9 rounded-lg border border-white/[0.08] bg-[#111214] px-3 text-xs text-[#eceef2]"
+          >
+            <option value="ALL">Усі рідкості</option>
+            {(['Divine', 'Secret', 'Limited', 'Mythic', 'Legendary', 'Epic', 'Rare', 'Common'] as const).map(
+              (rar) => (
+                <option key={rar} value={rar}>
+                  {rar}
+                </option>
+              ),
+            )}
+          </select>
 
           {(category === 'gear' || category === 'pets' || category === 'petAmulets') && (
             <select

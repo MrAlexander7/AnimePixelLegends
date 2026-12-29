@@ -46,6 +46,7 @@ export function SlotRankerModal({
   const [previewGrade, setPreviewGrade] = useState<RollGrade>(initialGear?.rollGrade ?? 'A');
   const [previewLevel, setPreviewLevel] = useState<number>(initialGear?.upgradeLevel ?? 6);
   const [roleFilter, setRoleFilter] = useState<'ALL' | 'DPS' | 'Tank' | 'Support'>('ALL');
+  const [sortBy, setSortBy] = useState<'practical' | 'dps' | 'ehp'>('practical');
 
   const slotLabelUa = useMemo(() => {
     if (target.kind === 'gear') {
@@ -72,7 +73,7 @@ export function SlotRankerModal({
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return ranked.filter((item) => {
+    const list = ranked.filter((item) => {
       if (roleFilter !== 'ALL' && item.role && item.role !== roleFilter) return false;
       if (!q) return true;
       return (
@@ -81,7 +82,14 @@ export function SlotRankerModal({
         item.reasonsUa.some((r) => r.toLowerCase().includes(q))
       );
     });
-  }, [query, ranked, roleFilter]);
+    if (sortBy === 'dps') {
+      return [...list].sort((a, b) => b.sustainedDpsDeltaPct - a.sustainedDpsDeltaPct);
+    }
+    if (sortBy === 'ehp') {
+      return [...list].sort((a, b) => b.ehpDeltaPct - a.ehpDeltaPct);
+    }
+    return list;
+  }, [query, ranked, roleFilter, sortBy]);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
@@ -187,6 +195,17 @@ export function SlotRankerModal({
               </select>
             </div>
           )}
+
+          <select
+            aria-label="Сортування кандидатів"
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value as 'practical' | 'dps' | 'ehp')}
+            className="h-8 rounded-lg border border-white/[0.08] bg-[#17191d] px-2.5 text-xs text-[#eceef2]"
+          >
+            <option value="practical">Сортувати: Реальний урон</option>
+            <option value="dps">Сортувати: Чистий DPS</option>
+            <option value="ehp">Сортувати: Живучість EHP</option>
+          </select>
 
           {target.kind !== 'crest' && (
             <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-[#9ca3af]">

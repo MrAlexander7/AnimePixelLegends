@@ -219,4 +219,36 @@ describe('combatEngine', () => {
     expect(allDpsEval.teamSustainedDps).toBeGreaterThan(0);
     expect(Number.isFinite(allDpsEval.practicalTotalBossDamage)).toBe(true);
   });
+
+  it('guards non-positive boss.durationSec without NaN and deduplicates fixed passive bossDmgPct on duplicate weapons (Fixes #2, #6)', () => {
+    const zeroDurBoss: BossDef = { ...golemBoss, durationSec: 0 };
+    const base = makeBaseSquad();
+    const safeEval = evaluateSquadAgainstBoss(base, zeroDurBoss, DEFAULT_CATALOG);
+    expect(Number.isFinite(safeEval.practicalDamageFactor)).toBe(true);
+    expect(Number.isFinite(safeEval.practicalTotalBossDamage)).toBe(true);
+
+    // Equip two Staff of Seven Jewels (+18% innate bossDmgPct passive) vs custom override with 0 bossDmgPct on second copy
+    const twoStaves = makeBaseSquad();
+    twoStaves.heroes[1].gear = [
+      { gearId: 'staff-of-seven-jewels', rollGrade: 'A', upgradeLevel: 5 },
+      { gearId: 'staff-of-seven-jewels', rollGrade: 'A', upgradeLevel: 5 },
+    ];
+    const secondNoPassive = makeBaseSquad();
+    secondNoPassive.heroes[1].gear = [
+      { gearId: 'staff-of-seven-jewels', rollGrade: 'A', upgradeLevel: 5 },
+      {
+        gearId: 'staff-of-seven-jewels',
+        rollGrade: 'A',
+        upgradeLevel: 5,
+        customOverrides: { bossDmgPct: 0 },
+      },
+    ];
+
+    const evalTwo = evaluateSquadAgainstBoss(twoStaves, golemBoss, DEFAULT_CATALOG);
+    const evalDedupExpected = evaluateSquadAgainstBoss(secondNoPassive, golemBoss, DEFAULT_CATALOG);
+    expect(evalTwo.heroBreakdowns[1].sustainedDps).toBeCloseTo(
+      evalDedupExpected.heroBreakdowns[1].sustainedDps,
+      2,
+    );
+  });
 });

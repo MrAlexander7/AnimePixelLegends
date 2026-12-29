@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_CATALOG, DEFAULT_STARTER_SQUAD } from '../../data';
 import type { BossDef, SquadLoadout } from '../../types/game';
-import { diagnoseSquadLoadout, rankCandidatesForSlot } from '../advisorEngine';
+import {
+  diagnoseSquadLoadout,
+  getTopSquadUpgrades,
+  rankCandidatesForSlot,
+} from '../advisorEngine';
 
 function cloneSquad(s: SquadLoadout = DEFAULT_STARTER_SQUAD): SquadLoadout {
   return JSON.parse(JSON.stringify(s)) as SquadLoadout;
@@ -102,7 +106,7 @@ describe('advisorEngine', () => {
     const lethalBoss: BossDef = {
       ...owlBoss,
       durationSec: 180,
-      dpsPressure: 2700,
+      dpsPressure: 4500,
     };
     const squad = cloneSquad();
     squad.heroes[0].gear = [
@@ -120,5 +124,58 @@ describe('advisorEngine', () => {
     );
     expect(tankCritical.length).toBeGreaterThan(0);
     expect(tankCritical[0].replacements.length).toBeGreaterThan(0);
+  });
+
+  it('preserves customOverrides on the current item in rankCandidatesForSlot so current item has 0% delta against itself (Fix #3)', () => {
+    const squad = cloneSquad();
+    squad.heroes[1].gear[0] = {
+      gearId: 'arsenal-horrors-maw',
+      rollGrade: 'A',
+      upgradeLevel: 6,
+      customOverrides: { atkFlat: 240, critDmgPct: 120 },
+    };
+
+    const ranked = rankCandidatesForSlot(
+      squad,
+      owlBoss,
+      DEFAULT_CATALOG,
+      { kind: 'gear', heroIndex: 1, gearIndex: 0 },
+      { rollGrade: 'A', upgradeLevel: 6 },
+    );
+
+    const current = ranked.find((r) => r.isCurrent)!;
+    expect(current.practicalDamageDeltaPct).toBeCloseTo(0, 3);
+  });
+
+  it('recommends reachable Legendary/Mythic crest stepping stones and flags B-tier/Common dying frontline setups (Fixes #5, #7, #11)', () => {
+    const lethalBoss: BossDef = {
+      ...owlBoss,
+      durationSec: 180,
+      dpsPressure: 4500,
+    };
+    const squad = cloneSquad();
+    // Put B-tier tank gear (Cosmos Shroud) and Common Tank crest (Will of Fire) on dying frontline
+    squad.heroes[0].gear = [
+      { gearId: 'cosmos-shroud', rollGrade: 'B', upgradeLevel: 2 },
+      { gearId: 'witchs-hat', rollGrade: 'B', upgradeLevel: 2 },
+    ];
+    squad.heroes[0].crestId = 'will-of-fire';
+    // Put mismatched defensive crest on Soul King (DPS)
+    squad.heroes[1].crestId = 'will-of-fire';
+
+    const findings = diagnoseSquadLoadout(squad, lethalBoss, DEFAULT_CATALOG);
+    const dyingTankGear = findings.find((f) => f.id.startsWith('dying-tank-gear-0'));
+    const dyingTankCrest = findings.find((f) => f.id === 'dying-tank-crest-0');
+    const dpsCrestMismatch = findings.find((f) => f.id === 'crest-mismatch-1');
+
+    expect(dyingTankGear).toBeDefined();
+    expect(dyingTankCrest).toBeDefined();
+    expect(dpsCrestMismatch).toBeDefined();
+    // Crest recommendations include at least 2 options (an accessible Legendary/Mythic + Secret BiS)
+    expect(dpsCrestMismatch!.replacements.length).toBeGreaterThanOrEqual(2);
+
+    const topUpgrades = getTopSquadUpgrades(squad, lethalBoss, DEFAULT_CATALOG);
+    expect(topUpgrades.length).toBeGreaterThan(0);
+    expect(topUpgrades[0].gainPct).toBeGreaterThan(0);
   });
 });

@@ -8,7 +8,7 @@ import { PetSlotCard } from './components/PetSlotCard';
 import { PresetsModal } from './components/PresetsModal';
 import { SlotRankerModal } from './components/SlotRankerModal';
 import { WikiCodexView } from './components/WikiCodexView';
-import { diagnoseSquadLoadout } from './engine/advisorEngine';
+import { diagnoseSquadLoadout, getTopSquadUpgrades } from './engine/advisorEngine';
 import { evaluateSquadAgainstBoss } from './engine/combatEngine';
 import { useAppStore } from './store/useAppStore';
 import type { SlotTarget } from './types/game';
@@ -33,6 +33,16 @@ export default function App() {
   const findings = useMemo(
     () =>
       diagnoseSquadLoadout(
+        store.squad,
+        store.activeBoss,
+        store.effectiveCatalog,
+      ),
+    [store.activeBoss, store.effectiveCatalog, store.squad],
+  );
+
+  const topUpgrades = useMemo(
+    () =>
+      getTopSquadUpgrades(
         store.squad,
         store.activeBoss,
         store.effectiveCatalog,
@@ -132,6 +142,7 @@ export default function App() {
 
             <DiagnosticsPanel
               findings={findings}
+              topUpgrades={topUpgrades}
               onApplyReplacement={(target, entityId) =>
                 store.equipSlotEntity(target, entityId)
               }

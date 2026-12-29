@@ -69,4 +69,33 @@ describe('App integration — Raid Optimizer, Mismatch Advisor & Built-in Wiki C
     fireEvent.click(quickFixBtns[0]);
     expect(screen.queryByText(/Ribcage Plate/i)).not.toBeInTheDocument();
   });
+
+  it('allows typing multi-digit Pet rollPercent smoothly, adding Support custom gear, and filtering Codex by Rarity (Fixes #8, #9, #11)', () => {
+    render(<App />);
+
+    // Type transient "1" then "118" in Pet roll % input without immediate snap to 75
+    const rollInput = screen.getByLabelText(/Рол пета у відсотках/i) as HTMLInputElement;
+    fireEvent.change(rollInput, { target: { value: '1' } });
+    expect(rollInput.value).toBe('1');
+    fireEvent.change(rollInput, { target: { value: '118' } });
+    fireEvent.blur(rollInput);
+    expect(rollInput.value).toBe('118');
+
+    // Add custom Support gear with Energy Gain
+    fireEvent.click(screen.getByRole('button', { name: /Своя річ/i }));
+    fireEvent.change(screen.getByPlaceholderText(/Void Reaper Scythe/i), {
+      target: { value: 'Celestial Harp' },
+    });
+    const roleSelect = screen.getByLabelText(/Основна роль/i);
+    fireEvent.change(roleSelect, { target: { value: 'Support' } });
+    expect(screen.getByLabelText(/Макс Energy Gain %/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Зберегти в мою базу/i }));
+
+    // Open Wiki Codex and filter by Rarity = Divine
+    fireEvent.click(screen.getByRole('button', { name: /База спорядження та героїв/i }));
+    const rarityFilter = screen.getByLabelText(/Фільтр за рідкістю/i);
+    fireEvent.change(rarityFilter, { target: { value: 'Divine' } });
+    expect(screen.getAllByText(/Golden Dragon Cannon/i).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/Ribcage Arm Cannon/i)).not.toBeInTheDocument();
+  });
 });

@@ -12,6 +12,8 @@ import type {
   HeroDef,
   PetAmuletDef,
   PetDef,
+  Rarity,
+  Role,
   RollGrade,
   SlotTarget,
   SquadLoadout,
@@ -21,6 +23,19 @@ import type {
 const STORAGE_KEY = 'apl_optimizer_state_v1';
 
 const VALID_GRADES = new Set<RollGrade>(['D', 'C', 'B', 'A', 'S', 'X']);
+const VALID_ELEMENTS = new Set<Element>(['Fire', 'Water', 'Nature', 'Light', 'Dark']);
+const VALID_ROLES = new Set<Role>(['DPS', 'Tank', 'Support']);
+const VALID_RARITIES = new Set<Rarity>([
+  'Common',
+  'Rare',
+  'Epic',
+  'Legendary',
+  'Mythic',
+  'Limited',
+  'Secret',
+  'Divine',
+]);
+const VALID_DIFFICULTIES = new Set(['Normal', 'Nightmare', 'Abyss']);
 
 export interface CustomEntitiesOverlay {
   heroes: HeroDef[];
@@ -53,11 +68,159 @@ const EMPTY_CUSTOM: CustomEntitiesOverlay = {
   petAmulets: [],
 };
 
+function isNonEmptyStr(v: unknown): v is string {
+  return typeof v === 'string' && v.trim().length > 0;
+}
+
+function isValidGearDef(v: unknown): v is GearDef {
+  if (!v || typeof v !== 'object') return false;
+  const g = v as Partial<GearDef>;
+  return (
+    isNonEmptyStr(g.id) &&
+    isNonEmptyStr(g.name) &&
+    VALID_RARITIES.has(g.rarity as Rarity) &&
+    VALID_ROLES.has(g.role as Role) &&
+    isNonEmptyStr(g.dropSourceUa) &&
+    isNonEmptyStr(g.passiveUa) &&
+    isNonEmptyStr(g.bestForUa) &&
+    Array.isArray(g.recommendedRoles) &&
+    g.recommendedRoles.length > 0 &&
+    Array.isArray(g.tagsUa) &&
+    Boolean(g.statRangesBase && typeof g.statRangesBase === 'object')
+  );
+}
+
+function isValidHeroDef(v: unknown): v is HeroDef {
+  if (!v || typeof v !== 'object') return false;
+  const h = v as Partial<HeroDef>;
+  return (
+    isNonEmptyStr(h.id) &&
+    isNonEmptyStr(h.name) &&
+    VALID_RARITIES.has(h.rarity as Rarity) &&
+    VALID_ELEMENTS.has(h.element as Element) &&
+    VALID_ROLES.has(h.role as Role) &&
+    typeof h.canAwaken === 'boolean' &&
+    typeof h.baseAtkAt60 === 'number' &&
+    Number.isFinite(h.baseAtkAt60) &&
+    typeof h.baseHpAt60 === 'number' &&
+    Number.isFinite(h.baseHpAt60) &&
+    isNonEmptyStr(h.dropSourceUa) &&
+    isNonEmptyStr(h.summaryUa) &&
+    Array.isArray(h.tagsUa)
+  );
+}
+
+function isValidCrestDef(v: unknown): v is CrestDef {
+  if (!v || typeof v !== 'object') return false;
+  const c = v as Partial<CrestDef>;
+  return (
+    isNonEmptyStr(c.id) &&
+    isNonEmptyStr(c.name) &&
+    VALID_RARITIES.has(c.rarity as Rarity) &&
+    Array.isArray(c.recommendedRoles) &&
+    Boolean(c.stats && typeof c.stats === 'object') &&
+    isNonEmptyStr(c.summaryUa) &&
+    isNonEmptyStr(c.dropSourceUa)
+  );
+}
+
+function isValidPetDef(v: unknown): v is PetDef {
+  if (!v || typeof v !== 'object') return false;
+  const p = v as Partial<PetDef>;
+  return (
+    isNonEmptyStr(p.id) &&
+    isNonEmptyStr(p.name) &&
+    VALID_RARITIES.has(p.rarity as Rarity) &&
+    VALID_ROLES.has(p.role as Role) &&
+    isNonEmptyStr(p.eggSourceUa) &&
+    Boolean(p.teamBuffs && typeof p.teamBuffs === 'object') &&
+    Boolean(
+      p.activeSkill &&
+        typeof p.activeSkill === 'object' &&
+        typeof p.activeSkill.intervalSec === 'number' &&
+        p.activeSkill.intervalSec > 0,
+    ) &&
+    isNonEmptyStr(p.summaryUa) &&
+    Array.isArray(p.tagsUa)
+  );
+}
+
+function isValidPetAmuletDef(v: unknown): v is PetAmuletDef {
+  if (!v || typeof v !== 'object') return false;
+  const a = v as Partial<PetAmuletDef>;
+  return (
+    isNonEmptyStr(a.id) &&
+    isNonEmptyStr(a.name) &&
+    VALID_RARITIES.has(a.rarity as Rarity) &&
+    isNonEmptyStr(a.dropSourceUa) &&
+    typeof a.petStatMultiplierPct === 'number' &&
+    Number.isFinite(a.petStatMultiplierPct) &&
+    Boolean(a.teamModifiers && typeof a.teamModifiers === 'object') &&
+    Array.isArray(a.recommendedRoles) &&
+    isNonEmptyStr(a.summaryUa) &&
+    Array.isArray(a.tagsUa)
+  );
+}
+
+function sanitizeCustomEntities(raw: unknown): CustomEntitiesOverlay {
+  if (!raw || typeof raw !== 'object') return EMPTY_CUSTOM;
+  const obj = raw as Partial<CustomEntitiesOverlay>;
+  return {
+    heroes: Array.isArray(obj.heroes) ? obj.heroes.filter(isValidHeroDef) : [],
+    gear: Array.isArray(obj.gear) ? obj.gear.filter(isValidGearDef) : [],
+    crests: Array.isArray(obj.crests) ? obj.crests.filter(isValidCrestDef) : [],
+    pets: Array.isArray(obj.pets) ? obj.pets.filter(isValidPetDef) : [],
+    petAmulets: Array.isArray(obj.petAmulets)
+      ? obj.petAmulets.filter(isValidPetAmuletDef)
+      : [],
+  };
+}
+
+function sanitizeBossConfig(
+  rawBossId: unknown,
+  rawOverrides: unknown,
+  catalog: GameCatalog,
+): { activeBossId: string; bossOverrides: BossConfigOverrides } {
+  const activeBossId =
+    typeof rawBossId === 'string' && catalog.bosses.some((b) => b.id === rawBossId)
+      ? rawBossId
+      : catalog.bosses[0].id;
+
+  const ov = (rawOverrides && typeof rawOverrides === 'object' ? rawOverrides : {}) as Record<
+    string,
+    unknown
+  >;
+  const difficultyTier = VALID_DIFFICULTIES.has(String(ov.difficultyTier))
+    ? (ov.difficultyTier as BossConfigOverrides['difficultyTier'])
+    : 'Abyss';
+
+  const element = VALID_ELEMENTS.has(ov.element as Element)
+    ? (ov.element as Element)
+    : undefined;
+
+  const durationSec =
+    typeof ov.durationSec === 'number' &&
+    Number.isFinite(ov.durationSec) &&
+    ov.durationSec >= 10 &&
+    ov.durationSec <= 600
+      ? Math.round(ov.durationSec)
+      : undefined;
+
+  return {
+    activeBossId,
+    bossOverrides: {
+      difficultyTier,
+      ...(element ? { element } : {}),
+      ...(durationSec ? { durationSec } : {}),
+    },
+  };
+}
+
 function mergeById<T extends { id: string }>(base: T[], custom: T[]): T[] {
   if (!custom || custom.length === 0) return base;
   const map = new Map(base.map((item) => [item.id, item]));
   for (const c of custom) {
-    if (c && typeof c.id === 'string' && c.id.trim().length > 0) {
+    if (c && isNonEmptyStr(c.id)) {
       map.set(c.id, c);
     }
   }
@@ -103,9 +266,10 @@ function sanitizeEquippedGear(
   const rollGrade: RollGrade = VALID_GRADES.has(obj.rollGrade as RollGrade)
     ? (obj.rollGrade as RollGrade)
     : 'A';
-  const rawLvl = typeof obj.upgradeLevel === 'number' && Number.isFinite(obj.upgradeLevel)
-    ? Math.round(obj.upgradeLevel)
-    : 0;
+  const rawLvl =
+    typeof obj.upgradeLevel === 'number' && Number.isFinite(obj.upgradeLevel)
+      ? Math.round(obj.upgradeLevel)
+      : 0;
   const upgradeLevel = Math.max(0, Math.min(10, rawLvl));
 
   return {
@@ -121,6 +285,7 @@ function sanitizeHeroSlot(
   heroMap: Map<string, HeroDef>,
   gearIds: Set<string>,
   crestIds: Set<string>,
+  seenHeroIds: Set<string>,
 ): EquippedHeroSlot {
   if (!raw || typeof raw !== 'object') {
     return {
@@ -134,18 +299,29 @@ function sanitizeHeroSlot(
   }
   const obj = raw as Record<string, unknown>;
   const rawHeroId = typeof obj.heroId === 'string' ? obj.heroId : null;
-  const heroDef = rawHeroId ? (heroMap.get(rawHeroId) ?? null) : null;
+  let heroDef = rawHeroId ? (heroMap.get(rawHeroId) ?? null) : null;
+
+  // Enforce unique heroes across the 4 squad slots
+  if (heroDef) {
+    if (seenHeroIds.has(heroDef.id)) {
+      heroDef = null;
+    } else {
+      seenHeroIds.add(heroDef.id);
+    }
+  }
 
   const isAwakened = Boolean(heroDef?.canAwaken && obj.awakened);
   const maxLvl = isAwakened ? 80 : 60;
-  const rawLevel = typeof obj.level === 'number' && Number.isFinite(obj.level)
-    ? Math.round(obj.level)
-    : maxLvl;
+  const rawLevel =
+    typeof obj.level === 'number' && Number.isFinite(obj.level)
+      ? Math.round(obj.level)
+      : maxLvl;
   const level = Math.max(1, Math.min(maxLvl, rawLevel));
 
-  const rawLb = typeof obj.limitBreak === 'number' && Number.isFinite(obj.limitBreak)
-    ? Math.round(obj.limitBreak)
-    : 0;
+  const rawLb =
+    typeof obj.limitBreak === 'number' && Number.isFinite(obj.limitBreak)
+      ? Math.round(obj.limitBreak)
+      : 0;
   const limitBreak = Math.max(0, Math.min(5, rawLb));
 
   const rawGearArr = Array.isArray(obj.gear) ? obj.gear : [null, null];
@@ -178,6 +354,7 @@ export function sanitizeSquadAgainstCatalog(
   const crestIds = new Set(catalog.crests.map((c) => c.id));
   const petIds = new Set(catalog.pets.map((p) => p.id));
   const amuletIds = new Set(catalog.petAmulets.map((a) => a.id));
+  const seenHeroIds = new Set<string>();
 
   const obj = raw as Record<string, unknown>;
   const id = typeof obj.id === 'string' && obj.id.trim() ? obj.id : 'squad-1';
@@ -190,10 +367,10 @@ export function sanitizeSquadAgainstCatalog(
     EquippedHeroSlot,
     EquippedHeroSlot,
   ] = [
-    sanitizeHeroSlot(rawHeroes[0], heroMap, gearIds, crestIds),
-    sanitizeHeroSlot(rawHeroes[1], heroMap, gearIds, crestIds),
-    sanitizeHeroSlot(rawHeroes[2], heroMap, gearIds, crestIds),
-    sanitizeHeroSlot(rawHeroes[3], heroMap, gearIds, crestIds),
+    sanitizeHeroSlot(rawHeroes[0], heroMap, gearIds, crestIds, seenHeroIds),
+    sanitizeHeroSlot(rawHeroes[1], heroMap, gearIds, crestIds, seenHeroIds),
+    sanitizeHeroSlot(rawHeroes[2], heroMap, gearIds, crestIds, seenHeroIds),
+    sanitizeHeroSlot(rawHeroes[3], heroMap, gearIds, crestIds, seenHeroIds),
   ];
 
   const rawPet = (obj.pet && typeof obj.pet === 'object' ? obj.pet : {}) as Record<
@@ -259,42 +436,25 @@ function loadInitialState(): PersistedState {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return defaultState;
     const parsed = JSON.parse(raw) as Partial<PersistedState>;
-    const customEntities: CustomEntitiesOverlay = {
-      heroes: Array.isArray(parsed.customEntities?.heroes) ? parsed.customEntities!.heroes : [],
-      gear: Array.isArray(parsed.customEntities?.gear) ? parsed.customEntities!.gear : [],
-      crests: Array.isArray(parsed.customEntities?.crests) ? parsed.customEntities!.crests : [],
-      pets: Array.isArray(parsed.customEntities?.pets) ? parsed.customEntities!.pets : [],
-      petAmulets: Array.isArray(parsed.customEntities?.petAmulets)
-        ? parsed.customEntities!.petAmulets
-        : [],
-    };
+    const customEntities = sanitizeCustomEntities(parsed.customEntities);
     const mergedCat = mergeCatalog(DEFAULT_CATALOG, customEntities);
     const squad = sanitizeSquadAgainstCatalog(parsed.squad, mergedCat);
     const savedPresets = Array.isArray(parsed.savedPresets)
       ? parsed.savedPresets.map((p) => sanitizeSquadAgainstCatalog(p, mergedCat))
       : [squad];
 
-    const activeBossId =
-      typeof parsed.activeBossId === 'string' &&
-      mergedCat.bosses.some((b) => b.id === parsed.activeBossId)
-        ? parsed.activeBossId
-        : mergedCat.bosses[0].id;
-
-    const validTiers = new Set(['Normal', 'Nightmare', 'Abyss']);
-    const difficultyTier = validTiers.has(parsed.bossOverrides?.difficultyTier ?? '')
-      ? parsed.bossOverrides!.difficultyTier
-      : 'Abyss';
+    const { activeBossId, bossOverrides } = sanitizeBossConfig(
+      parsed.activeBossId,
+      parsed.bossOverrides,
+      mergedCat,
+    );
 
     return {
       version: 1,
       squad,
       savedPresets,
       activeBossId,
-      bossOverrides: {
-        difficultyTier,
-        element: parsed.bossOverrides?.element,
-        durationSec: parsed.bossOverrides?.durationSec,
-      },
+      bossOverrides,
       customEntities,
     };
   } catch {
@@ -351,8 +511,21 @@ export function useAppStore() {
         const cur = prev.squad.heroes[heroIndex];
         if (!cur) return prev;
 
+        const nextHeroes = prev.squad.heroes.map((h) => ({
+          ...h,
+          gear: [h.gear[0], h.gear[1]] as [EquippedGear | null, EquippedGear | null],
+        })) as SquadLoadout['heroes'];
+
         const nextRaw: EquippedHeroSlot = { ...cur, ...patch };
         if ('heroId' in patch && patch.heroId !== cur.heroId) {
+          // If the chosen hero already sits in another slot, clear that other slot so unique-hero rule holds
+          if (patch.heroId) {
+            for (let i = 0; i < 4; i++) {
+              if (i !== heroIndex && nextHeroes[i].heroId === patch.heroId) {
+                nextHeroes[i] = { ...nextHeroes[i], heroId: null };
+              }
+            }
+          }
           const newHero = patch.heroId
             ? cat.heroes.find((h) => h.id === patch.heroId)
             : null;
@@ -361,7 +534,6 @@ export function useAppStore() {
             nextRaw.level = Math.min(60, nextRaw.level);
           }
         }
-        // If toggling awakened on for an awakenable hero at Lv.60, jump smoothly to 80; if toggling off, clamp to 60
         if ('awakened' in patch && !('level' in patch)) {
           const hDef = nextRaw.heroId
             ? cat.heroes.find((h) => h.id === nextRaw.heroId)
@@ -373,7 +545,6 @@ export function useAppStore() {
           }
         }
 
-        const nextHeroes = [...prev.squad.heroes] as SquadLoadout['heroes'];
         nextHeroes[heroIndex] = nextRaw;
         const cleanSquad = sanitizeSquadAgainstCatalog(
           { ...prev.squad, heroes: nextHeroes },
@@ -424,6 +595,9 @@ export function useAppStore() {
                 gearId: entityId,
                 rollGrade: opts?.rollGrade ?? prevEq?.rollGrade ?? 'A',
                 upgradeLevel: opts?.upgradeLevel ?? prevEq?.upgradeLevel ?? 6,
+                ...(prevEq?.gearId === entityId && prevEq.customOverrides
+                  ? { customOverrides: prevEq.customOverrides }
+                  : {}),
               }
             : null;
         } else if (target.kind === 'crest') {
@@ -473,10 +647,18 @@ export function useAppStore() {
   }, []);
 
   const updateBossOverrides = useCallback((patch: Partial<BossConfigOverrides>) => {
-    setState((prev) => ({
-      ...prev,
-      bossOverrides: { ...prev.bossOverrides, ...patch },
-    }));
+    setState((prev) => {
+      const cat = mergeCatalog(DEFAULT_CATALOG, prev.customEntities);
+      const { bossOverrides } = sanitizeBossConfig(
+        prev.activeBossId,
+        { ...prev.bossOverrides, ...patch },
+        cat,
+      );
+      return {
+        ...prev,
+        bossOverrides,
+      };
+    });
   }, []);
 
   const saveCurrentAsPreset = useCallback((name: string) => {
@@ -521,6 +703,7 @@ export function useAppStore() {
   }, []);
 
   const upsertCustomGear = useCallback((item: GearDef) => {
+    if (!isValidGearDef(item)) return;
     setState((prev) => ({
       ...prev,
       customEntities: {
@@ -531,6 +714,7 @@ export function useAppStore() {
   }, []);
 
   const upsertCustomHero = useCallback((item: HeroDef) => {
+    if (!isValidHeroDef(item)) return;
     setState((prev) => ({
       ...prev,
       customEntities: {
@@ -541,6 +725,7 @@ export function useAppStore() {
   }, []);
 
   const upsertCustomCrest = useCallback((item: CrestDef) => {
+    if (!isValidCrestDef(item)) return;
     setState((prev) => ({
       ...prev,
       customEntities: {
@@ -551,6 +736,7 @@ export function useAppStore() {
   }, []);
 
   const upsertCustomPet = useCallback((item: PetDef) => {
+    if (!isValidPetDef(item)) return;
     setState((prev) => ({
       ...prev,
       customEntities: {
@@ -561,6 +747,7 @@ export function useAppStore() {
   }, []);
 
   const upsertCustomPetAmulet = useCallback((item: PetAmuletDef) => {
+    if (!isValidPetAmuletDef(item)) return;
     setState((prev) => ({
       ...prev,
       customEntities: {
@@ -586,35 +773,28 @@ export function useAppStore() {
             errorUa: 'Файл не містить коректної структури команди (відсутнє поле squad).',
           };
         }
-        const customEntities: CustomEntitiesOverlay = {
-          heroes: Array.isArray(parsed.customEntities?.heroes)
-            ? parsed.customEntities!.heroes
-            : [],
-          gear: Array.isArray(parsed.customEntities?.gear)
-            ? parsed.customEntities!.gear
-            : [],
-          crests: Array.isArray(parsed.customEntities?.crests)
-            ? parsed.customEntities!.crests
-            : [],
-          pets: Array.isArray(parsed.customEntities?.pets)
-            ? parsed.customEntities!.pets
-            : [],
-          petAmulets: Array.isArray(parsed.customEntities?.petAmulets)
-            ? parsed.customEntities!.petAmulets
-            : [],
-        };
+        const customEntities = sanitizeCustomEntities(parsed.customEntities);
         const mergedCat = mergeCatalog(DEFAULT_CATALOG, customEntities);
         const squad = sanitizeSquadAgainstCatalog(parsed.squad, mergedCat);
         const savedPresets = Array.isArray(parsed.savedPresets)
           ? parsed.savedPresets.map((p) => sanitizeSquadAgainstCatalog(p, mergedCat))
           : [squad];
 
-        setState((prev) => ({
-          ...prev,
-          squad,
-          savedPresets,
-          customEntities,
-        }));
+        setState((prev) => {
+          const { activeBossId, bossOverrides } = sanitizeBossConfig(
+            parsed.activeBossId ?? prev.activeBossId,
+            parsed.bossOverrides ?? prev.bossOverrides,
+            mergedCat,
+          );
+          return {
+            ...prev,
+            squad,
+            savedPresets,
+            activeBossId,
+            bossOverrides,
+            customEntities,
+          };
+        });
         return { ok: true };
       } catch {
         return {
