@@ -1,10 +1,13 @@
-import type { GameCatalog, SquadLoadout } from '../types/game';
+import type { GameCatalog, OwnedRoster, SquadLoadout } from '../types/game';
+import { KITCHEN_FOODS_CATALOG } from './accountBuffs';
+import { TEAM_BLUEPRINTS_CATALOG } from './blueprints';
 import { BOSSES_CATALOG } from './bosses';
 import { CRESTS_CATALOG } from './crests';
 import { GEAR_CATALOG } from './gear';
 import { HEROES_CATALOG } from './heroes';
 import { PET_AMULETS_CATALOG } from './petAmulets';
 import { PETS_CATALOG } from './pets';
+import { TEAM_UPS_CATALOG } from './teamUps';
 
 export const DEFAULT_CATALOG: GameCatalog = {
   heroes: HEROES_CATALOG,
@@ -13,6 +16,9 @@ export const DEFAULT_CATALOG: GameCatalog = {
   pets: PETS_CATALOG,
   petAmulets: PET_AMULETS_CATALOG,
   bosses: BOSSES_CATALOG,
+  teamUps: TEAM_UPS_CATALOG,
+  kitchenFoods: KITCHEN_FOODS_CATALOG,
+  blueprints: TEAM_BLUEPRINTS_CATALOG,
 };
 
 export const DEFAULT_STARTER_SQUAD: SquadLoadout = {
@@ -53,10 +59,10 @@ export const DEFAULT_STARTER_SQUAD: SquadLoadout = {
       crestId: 'drums-of-liberation',
     },
     {
-      heroId: 'wind-spirit-mage',
-      level: 80,
-      awakened: true,
-      limitBreak: 2,
+      heroId: 'krampus',
+      level: 60,
+      awakened: false,
+      limitBreak: 1,
       gear: [
         { gearId: 'owl-empress-soul-lantern', rollGrade: 'S', upgradeLevel: 7 },
         { gearId: 'eclipse-scepter', rollGrade: 'A', upgradeLevel: 5 },
@@ -75,3 +81,75 @@ export const DEFAULT_STARTER_SQUAD: SquadLoadout = {
     },
   },
 };
+
+export function createDefaultOwnedRoster(squad: SquadLoadout = DEFAULT_STARTER_SQUAD): OwnedRoster {
+  const heroes: Record<string, { owned: boolean; awakened: boolean }> = {};
+
+  // Seed common starter Rare/Epic Team-Up heroes + whatever is currently equipped in the squad
+  const starterOwnedIds = new Set<string>([
+    'checkered-swordsman',
+    'bamboo-demon-girl',
+    'thunder-swordsman',
+    'boar-swordsman',
+    'sand-ninja',
+    'orange-ninja',
+    'crusader-knight',
+    'crimson-witch',
+    'water-goddess',
+    'stone-world-scientist',
+    'hairpin-healer',
+    'shield-guardian',
+    'dragon-saint',
+    'scout-rebel',
+  ]);
+
+  for (const hid of starterOwnedIds) {
+    heroes[hid] = { owned: true, awakened: true };
+  }
+  for (const slot of squad.heroes) {
+    if (slot.heroId) {
+      heroes[slot.heroId] = { owned: true, awakened: slot.awakened };
+    }
+  }
+
+  const gearCopies: Record<string, number> = {
+    'palehorn-helm': 2,
+    'lanza-del-relampago': 2,
+    'owl-empress-feather-cloak': 1,
+    'owl-empress-soul-lantern': 2,
+    'arsenal-horror-rifle': 1,
+    'arsenal-horror-heart': 1,
+    'hexlord-staff': 2,
+  };
+  for (const slot of squad.heroes) {
+    for (const g of slot.gear) {
+      if (g?.gearId) {
+        gearCopies[g.gearId] = Math.max(1, (gearCopies[g.gearId] ?? 0));
+      }
+    }
+  }
+
+  const ownedPets: Record<string, boolean> = {
+    'monkey-king': true,
+    'five-tail-horse': true,
+    'nine-tail-chakra-fox': true,
+  };
+  if (squad.pet.petId) ownedPets[squad.pet.petId] = true;
+
+  const ownedAmulets: Record<string, boolean> = {
+    'legendary-pet-charm': true,
+    'mythic-pet-skin-charm': true,
+  };
+  if (squad.pet.amulet?.amuletId) ownedAmulets[squad.pet.amulet.amuletId] = true;
+
+  return {
+    sandboxUnlimitedGear: false,
+    targetCrestTier: 'Mythic',
+    defaultGearGrade: 'A',
+    defaultGearLevel: 6,
+    heroes,
+    gearCopies,
+    ownedPets,
+    ownedAmulets,
+  };
+}

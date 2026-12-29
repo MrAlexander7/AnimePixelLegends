@@ -10,7 +10,18 @@ export type Rarity =
   | 'Secret'
   | 'Divine';
 export type RollGrade = 'D' | 'C' | 'B' | 'A' | 'S' | 'X';
-export type TierRank = 'S+' | 'S' | 'A' | 'B' | 'C';
+export type TierRank = 'S+' | 'S' | 'A' | 'B' | 'C' | 'D';
+
+export type ContentMode =
+  | 'Raid'
+  | 'ElementalRush'
+  | 'WorldBoss'
+  | 'GuildBoss'
+  | 'Story'
+  | 'Infinite'
+  | 'ArenaPvP';
+
+export type BossImmunity = 'Burn' | 'Bleed' | 'Control';
 
 export type AcquisitionCategory =
   | 'Raid'
@@ -92,6 +103,7 @@ export interface ActiveAbilityDef {
 export interface HeroDef {
   id: string;
   name: string;
+  legacyAlias?: string;
   awakenedName?: string;
   canAwaken: boolean;
   rarity: Rarity;
@@ -103,11 +115,13 @@ export interface HeroDef {
   baseHpAt60: number;
   baseDefPct: number;
   baseCritChancePct: number;
-  baseCritDmgPct: number; // e.g. 50 means +50% bonus -> 1.50x crit mult
-  baseAtkSpeed: number; // attacks per second
+  baseCritDmgPct: number;
+  baseAtkSpeed: number;
   ultMultiplierPct: number;
   ultCooldownSec: number;
   bossDamageBonusPct: number;
+  hasAntiHeal?: boolean;
+  hasEnergyLock?: boolean;
   statusInflictions?: StatusInfliction[];
   teamAura?: TeamAura;
   survival?: SurvivalMechanic;
@@ -123,6 +137,7 @@ export interface HeroDef {
   dropSourceUa: string;
   summaryUa: string;
   tagsUa: string[];
+  addedInPatch?: string;
   isCustom?: boolean;
 }
 
@@ -203,17 +218,93 @@ export interface PetAmuletDef {
   isCustom?: boolean;
 }
 
+export interface TeamUpDef {
+  id: string;
+  name: string;
+  nameUa: string;
+  heroIds: string[];
+  rarityLabel: string;
+  bonusStats: StatBlock;
+  damageReductionPct?: number;
+  waveStartEffect?: {
+    type: 'ArmorBreak' | 'Weaken' | 'Bleed' | 'Slow';
+    valuePct: number;
+    durationSec: number;
+  };
+  summaryUa: string;
+}
+
+export interface KitchenFoodDef {
+  id: string;
+  name: string;
+  nameUa: string;
+  buffStats: StatBlock;
+  damageReductionPct?: number;
+  summaryUa: string;
+}
+
+export type GuildSkillTier = 'None' | 'Mid' | 'Max';
+
+export interface AccountBuffs {
+  kitchenFoodId: string | null;
+  guildSkillTier: GuildSkillTier;
+}
+
+export interface LootBagMilestone {
+  damage: number;
+  bags: number;
+  rewardUa: string;
+}
+
 export interface BossDef {
   id: string;
   name: string;
   nameUa: string;
+  mode: ContentMode;
   categoryUa: string;
   element: Element;
   durationSec: number;
-  baseArmor: number; // e.g. 0.35 = 35% base damage mitigation before Armor Break
-  dpsPressure: number; // raw incoming DPS against frontline
+  baseArmor: number;
+  dpsPressure: number;
+  recommendedPower?: number;
+  requiredCounterElement?: Element;
+  healingMultiplier?: number;
+  enragePer10sPct?: number;
+  nukeIntervalSec?: number;
+  shieldHpPct?: number;
+  lootBagMilestones?: LootBagMilestone[];
+  immunities?: BossImmunity[];
   mechanicsUa: string;
   notableDropsUa: string;
+}
+
+export interface TeamBlueprintDef {
+  id: string;
+  titleUa: string;
+  stageTagUa: string;
+  targetMode: ContentMode;
+  bossId: string;
+  recommendedPowerUa: string;
+  heroIds: [string, string, string, string];
+  awakenedFlags: [boolean, boolean, boolean, boolean];
+  gearPairs: [[string, string], [string, string], [string, string], [string, string]];
+  crestIds: [string, string, string, string];
+  petId: string;
+  amuletId: string;
+  summaryUa: string;
+  substitutionsUa: string[];
+  roadmapStepsUa: [string, string, string];
+}
+
+export interface OwnedRoster {
+  sandboxUnlimitedGear: boolean;
+  targetCrestTier: 'Legendary' | 'Mythic' | 'Secret';
+  defaultGearGrade: RollGrade;
+  defaultGearLevel: number;
+  heroes: Record<string, { owned: boolean; awakened: boolean }>;
+  gearCopies: Record<string, number>; // 0..4 physical copies
+  ownedPets: Record<string, boolean>;
+  ownedAmulets: Record<string, boolean>;
 }
 
 export interface EquippedGear {
@@ -260,6 +351,9 @@ export interface GameCatalog {
   pets: PetDef[];
   petAmulets: PetAmuletDef[];
   bosses: BossDef[];
+  teamUps?: TeamUpDef[];
+  kitchenFoods?: KitchenFoodDef[];
+  blueprints?: TeamBlueprintDef[];
 }
 
 export type SlotTarget =
