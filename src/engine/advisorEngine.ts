@@ -1,0 +1,610 @@
+import type {
+  AcquisitionCategory,
+  BossDef,
+  GameCatalog,
+  RollGrade,
+  SlotTarget,
+  SquadLoadout,
+} from '../types/game';
+import { evaluateSquadAgainstBoss, type SquadEvaluation } from './combatEngine';
+
+export type { SlotTarget };
+
+export interface RankedCandidate {
+  entityId: string;
+  name: string;
+  rarity: string;
+  role?: string;
+  acquisitionCategory?: AcquisitionCategory;
+  dropSourceUa: string;
+  practicalDamageDeltaPct: number;
+  sustainedDpsDeltaPct: number;
+  ehpDeltaPct: number;
+  newPracticalDamage: number;
+  newSustainedDps: number;
+  newFrontlineEhp: number;
+  survivesFullFight: boolean;
+  reasonsUa: string[];
+  isCurrent: boolean;
+}
+
+export interface ReplacementOption {
+  entityId: string;
+  name: string;
+  labelUa: string;
+  dropSourceUa: string;
+  impactDeltaPct: number;
+  ehpDeltaPct: number;
+}
+
+export interface DiagnosticFinding {
+  id: string;
+  severity: 'critical' | 'warning' | 'tip';
+  slotTarget: SlotTarget;
+  heroNameUa?: string;
+  currentItemName: string;
+  titleUa: string;
+  reasonUa: string;
+  replacements: ReplacementOption[];
+}
+
+function cloneSquad(squad: SquadLoadout): SquadLoadout {
+  return {
+    ...squad,
+    heroes: [
+      { ...squad.heroes[0], gear: [squad.heroes[0].gear[0], squad.heroes[0].gear[1]] },
+      { ...squad.heroes[1], gear: [squad.heroes[1].gear[0], squad.heroes[1].gear[1]] },
+      { ...squad.heroes[2], gear: [squad.heroes[2].gear[0], squad.heroes[2].gear[1]] },
+      { ...squad.heroes[3], gear: [squad.heroes[3].gear[0], squad.heroes[3].gear[1]] },
+    ],
+    pet: {
+      ...squad.pet,
+      amulet: squad.pet.amulet ? { ...squad.pet.amulet } : null,
+    },
+  };
+}
+
+function pctDelta(nextVal: number, baseVal: number): number {
+  if (baseVal <= 0) return nextVal > 0 ? 100 : 0;
+  return ((nextVal - baseVal) / baseVal) * 100;
+}
+
+function buildReasonsUa(
+  baseEval: SquadEvaluation,
+  nextEval: SquadEvaluation,
+  target: SlotTarget,
+  entityId: string,
+  squadAfter: SquadLoadout,
+  catalog: GameCatalog,
+  boss: BossDef,
+): string[] {
+  const reasons: string[] = [];
+
+  if (!baseEval.survivesFullFight && nextEval.expectedSurvivalSec > baseEval.expectedSurvivalSec + 4) {
+    reasons.push(
+      `Подовжує життя танка з ${Math.round(baseEval.expectedSurvivalSec)}с до ${Math.round(nextEval.expectedSurvivalSec)}с (більше реального урону за бій)`,
+    );
+  } else if (baseEval.survivesFullFight && !nextEval.survivesFullFight) {
+    reasons.push(
+      `Ризик вайпу: фронтлайн падає на ${Math.round(nextEval.expectedSurvivalSec)}с із ${boss.durationSec}с`,
+    );
+  }
+
+  if (target.kind === 'gear') {
+    const g = catalog.gear.find((x) => x.id === entityId);
+    const slot = squadAfter.heroes[target.heroIndex];
+    const hero = slot.heroId ? catalog.heroes.find((h) => h.id === slot.heroId) : null;
+    if (g) {
+      if (nextEval.heroBreakdowns[target.heroIndex].duplicateGearWarning) {
+        reasons.push('Дублікат на одному герої: унікальна пасивка та активка не спрацьовують двічі');
+      }
+      if (g.conditionalBonus) {
+        const up =
+          g.conditionalBonus.requiresStatus === 'Burn'
+            ? nextEval.statusUptimes.burn
+            : nextEval.statusUptimes.bleed;
+        if (up >= 0.55) {
+          reasons.push(
+            `Синергія ${g.conditionalBonus.requiresStatus}: аптайм у пачці ${Math.round(up * 100)}% дає +${Math.round(g.conditionalBonus.dmgBonusPct * up)}% урону`,
+          );
+        } else {
+          reasons.push(
+            `Слабка синергія: потребує ${g.conditionalBonus.requiresStatus}, а в команді лише ${Math.round(up * 100)}% аптайму`,
+          );
+        }
+      }
+      if (g.statusInflictions?.some((s) => s.type === 'ArmorBreak')) {
+        if (baseEval.statusUptimes.armorBreakUptime < 0.1) {
+          reasons.push('Відкриває 30% Armor Break по босу — підсилює урон усієї четвірки');
+        } else {
+          reasons.push(
+            `Розширює вікно Armor Break до ${Math.round(nextEval.statusUptimes.armorBreakUptime * 100)}% бою`,
+          );
+        }
+      }
+      if (g.teamAura && (g.teamAura.atkPct || g.teamAura.energyGainPct || g.teamAura.damageTakenAmpPct)) {
+        reasons.push('Дає командну ауру (підсилює головних керрі та частоту ультимейтів)');
+      }
+      if (hero && !g.recommendedRoles.includes(hero.role)) {
+        reasons.push(`Профіль предмета (${g.role}) не збігається з роллю героя (${hero.role})`);
+      }
+    }
+  } else if (target.kind === 'crest') {
+    const c = catalog.crests.find((x) => x.id === entityId);
+    if (c) {
+      reasons.push(c.summaryUa);
+    }
+  } else if (target.kind === 'pet') {
+    const p = catalog.pets.find((x) => x.id === entityId);
+    if (p) {
+      reasons.push(p.summaryUa);
+    }
+  } else if (target.kind === 'petAmulet') {
+    const a = catalog.petAmulets.find((x) => x.id === entityId);
+    if (a) {
+      reasons.push(`+${a.petStatMultiplierPct}% до статів активного пета + прямі командні бонуси`);
+    }
+  }
+
+  if (reasons.length === 0) {
+    const dmgDelta = pctDelta(nextEval.practicalTotalBossDamage, baseEval.practicalTotalBossDamage);
+    reasons.push(
+      dmgDelta >= 0
+        ? `Прямий приріст статів (+${dmgDelta.toFixed(1)}% сумарного урону за бій)`
+        : `Поступається поточному варіанту на ${Math.abs(dmgDelta).toFixed(1)}% за сумарним імпактом`,
+    );
+  }
+
+  return reasons;
+}
+
+export function rankCandidatesForSlot(
+  squad: SquadLoadout,
+  boss: BossDef,
+  catalog: GameCatalog,
+  target: SlotTarget,
+  previewOptions?: {
+    rollGrade?: RollGrade;
+    upgradeLevel?: number;
+    includeTradingOnly?: boolean;
+  },
+): RankedCandidate[] {
+  const includeTradingOnly = previewOptions?.includeTradingOnly ?? true;
+  const baseEval = evaluateSquadAgainstBoss(squad, boss, catalog);
+  const results: RankedCandidate[] = [];
+
+  if (target.kind === 'gear') {
+    const currentEq = squad.heroes[target.heroIndex]?.gear[target.gearIndex] ?? null;
+    const rollGrade = previewOptions?.rollGrade ?? currentEq?.rollGrade ?? 'A';
+    const upgradeLevel = previewOptions?.upgradeLevel ?? currentEq?.upgradeLevel ?? 6;
+
+    for (const g of catalog.gear) {
+      const isCurrent = currentEq?.gearId === g.id;
+      if (!includeTradingOnly && g.acquisitionCategory === 'TradingOnly' && !isCurrent) {
+        continue;
+      }
+      const nextSquad = cloneSquad(squad);
+      nextSquad.heroes[target.heroIndex].gear[target.gearIndex] = isCurrent && !previewOptions?.rollGrade && previewOptions?.upgradeLevel === undefined
+        ? currentEq
+        : {
+            gearId: g.id,
+            rollGrade,
+            upgradeLevel,
+          };
+
+      const nextEval = evaluateSquadAgainstBoss(nextSquad, boss, catalog);
+      results.push({
+        entityId: g.id,
+        name: g.name,
+        rarity: g.rarity,
+        role: g.role,
+        acquisitionCategory: g.acquisitionCategory,
+        dropSourceUa: g.dropSourceUa,
+        practicalDamageDeltaPct: pctDelta(
+          nextEval.practicalTotalBossDamage,
+          baseEval.practicalTotalBossDamage,
+        ),
+        sustainedDpsDeltaPct: pctDelta(nextEval.teamSustainedDps, baseEval.teamSustainedDps),
+        ehpDeltaPct: pctDelta(nextEval.frontlineEhp, baseEval.frontlineEhp),
+        newPracticalDamage: nextEval.practicalTotalBossDamage,
+        newSustainedDps: nextEval.teamSustainedDps,
+        newFrontlineEhp: nextEval.frontlineEhp,
+        survivesFullFight: nextEval.survivesFullFight,
+        reasonsUa: buildReasonsUa(baseEval, nextEval, target, g.id, nextSquad, catalog, boss),
+        isCurrent,
+      });
+    }
+  } else if (target.kind === 'crest') {
+    const currentId = squad.heroes[target.heroIndex]?.crestId ?? null;
+    for (const c of catalog.crests) {
+      const isCurrent = currentId === c.id;
+      const nextSquad = cloneSquad(squad);
+      nextSquad.heroes[target.heroIndex].crestId = c.id;
+      const nextEval = evaluateSquadAgainstBoss(nextSquad, boss, catalog);
+      results.push({
+        entityId: c.id,
+        name: c.name,
+        rarity: c.rarity,
+        dropSourceUa: c.dropSourceUa,
+        practicalDamageDeltaPct: pctDelta(
+          nextEval.practicalTotalBossDamage,
+          baseEval.practicalTotalBossDamage,
+        ),
+        sustainedDpsDeltaPct: pctDelta(nextEval.teamSustainedDps, baseEval.teamSustainedDps),
+        ehpDeltaPct: pctDelta(nextEval.frontlineEhp, baseEval.frontlineEhp),
+        newPracticalDamage: nextEval.practicalTotalBossDamage,
+        newSustainedDps: nextEval.teamSustainedDps,
+        newFrontlineEhp: nextEval.frontlineEhp,
+        survivesFullFight: nextEval.survivesFullFight,
+        reasonsUa: buildReasonsUa(baseEval, nextEval, target, c.id, nextSquad, catalog, boss),
+        isCurrent,
+      });
+    }
+  } else if (target.kind === 'pet') {
+    const currentId = squad.pet.petId;
+    for (const p of catalog.pets) {
+      const isCurrent = currentId === p.id;
+      if (!includeTradingOnly && p.acquisitionCategory === 'TradingOnly' && !isCurrent) {
+        continue;
+      }
+      const nextSquad = cloneSquad(squad);
+      nextSquad.pet.petId = p.id;
+      const nextEval = evaluateSquadAgainstBoss(nextSquad, boss, catalog);
+      results.push({
+        entityId: p.id,
+        name: p.name,
+        rarity: p.rarity,
+        role: p.role,
+        acquisitionCategory: p.acquisitionCategory,
+        dropSourceUa: p.eggSourceUa,
+        practicalDamageDeltaPct: pctDelta(
+          nextEval.practicalTotalBossDamage,
+          baseEval.practicalTotalBossDamage,
+        ),
+        sustainedDpsDeltaPct: pctDelta(nextEval.teamSustainedDps, baseEval.teamSustainedDps),
+        ehpDeltaPct: pctDelta(nextEval.frontlineEhp, baseEval.frontlineEhp),
+        newPracticalDamage: nextEval.practicalTotalBossDamage,
+        newSustainedDps: nextEval.teamSustainedDps,
+        newFrontlineEhp: nextEval.frontlineEhp,
+        survivesFullFight: nextEval.survivesFullFight,
+        reasonsUa: buildReasonsUa(baseEval, nextEval, target, p.id, nextSquad, catalog, boss),
+        isCurrent,
+      });
+    }
+  } else if (target.kind === 'petAmulet') {
+    const currentId = squad.pet.amulet?.amuletId ?? null;
+    for (const a of catalog.petAmulets) {
+      const isCurrent = currentId === a.id;
+      if (!includeTradingOnly && a.acquisitionCategory === 'TradingOnly' && !isCurrent) {
+        continue;
+      }
+      const nextSquad = cloneSquad(squad);
+      nextSquad.pet.amulet = {
+        amuletId: a.id,
+        rollGrade: previewOptions?.rollGrade ?? squad.pet.amulet?.rollGrade ?? 'A',
+      };
+      const nextEval = evaluateSquadAgainstBoss(nextSquad, boss, catalog);
+      results.push({
+        entityId: a.id,
+        name: a.name,
+        rarity: a.rarity,
+        acquisitionCategory: a.acquisitionCategory,
+        dropSourceUa: a.dropSourceUa,
+        practicalDamageDeltaPct: pctDelta(
+          nextEval.practicalTotalBossDamage,
+          baseEval.practicalTotalBossDamage,
+        ),
+        sustainedDpsDeltaPct: pctDelta(nextEval.teamSustainedDps, baseEval.teamSustainedDps),
+        ehpDeltaPct: pctDelta(nextEval.frontlineEhp, baseEval.frontlineEhp),
+        newPracticalDamage: nextEval.practicalTotalBossDamage,
+        newSustainedDps: nextEval.teamSustainedDps,
+        newFrontlineEhp: nextEval.frontlineEhp,
+        survivesFullFight: nextEval.survivesFullFight,
+        reasonsUa: buildReasonsUa(baseEval, nextEval, target, a.id, nextSquad, catalog, boss),
+        isCurrent,
+      });
+    }
+  }
+
+  results.sort((a, b) => {
+    if (Math.abs(b.practicalDamageDeltaPct - a.practicalDamageDeltaPct) > 0.05) {
+      return b.practicalDamageDeltaPct - a.practicalDamageDeltaPct;
+    }
+    return b.ehpDeltaPct - a.ehpDeltaPct;
+  });
+
+  return results;
+}
+
+function pickTopReplacements(
+  ranked: RankedCandidate[],
+  preferSurvival = false,
+): ReplacementOption[] {
+  const positives = ranked.filter(
+    (r) =>
+      !r.isCurrent &&
+      (preferSurvival
+        ? r.practicalDamageDeltaPct > 0.5 || r.ehpDeltaPct > 5
+        : r.practicalDamageDeltaPct > 0.5),
+  );
+
+  if (positives.length === 0) return [];
+
+  if (preferSurvival) {
+    positives.sort(
+      (a, b) =>
+        b.practicalDamageDeltaPct * 1.4 +
+        b.ehpDeltaPct * 0.4 -
+        (a.practicalDamageDeltaPct * 1.4 + a.ehpDeltaPct * 0.4),
+    );
+  }
+
+  const out: ReplacementOption[] = [];
+
+  // 1. Best immediately farmable (non-TradingOnly, non-Divine chase if raid/craft exists)
+  const bestFarmable = positives.find(
+    (r) =>
+      r.acquisitionCategory !== 'TradingOnly' &&
+      (r.acquisitionCategory === 'Raid' ||
+        r.acquisitionCategory === 'ElementalRush' ||
+        r.acquisitionCategory === 'Blacksmith' ||
+        r.acquisitionCategory === 'Story' ||
+        r.acquisitionCategory === 'WorldBoss' ||
+        r.acquisitionCategory === 'Egg'),
+  );
+  if (bestFarmable) {
+    out.push({
+      entityId: bestFarmable.entityId,
+      name: bestFarmable.name,
+      labelUa: 'Доступний фарм',
+      dropSourceUa: bestFarmable.dropSourceUa,
+      impactDeltaPct: bestFarmable.practicalDamageDeltaPct,
+      ehpDeltaPct: bestFarmable.ehpDeltaPct,
+    });
+  }
+
+  // 2. Overall #1 Best-in-Slot if different
+  const bestOverall = positives[0];
+  if (bestOverall && bestOverall.entityId !== bestFarmable?.entityId) {
+    out.push({
+      entityId: bestOverall.entityId,
+      name: bestOverall.name,
+      labelUa: 'Топ BiS варіант',
+      dropSourceUa: bestOverall.dropSourceUa,
+      impactDeltaPct: bestOverall.practicalDamageDeltaPct,
+      ehpDeltaPct: bestOverall.ehpDeltaPct,
+    });
+  }
+
+  // 3. Budget craftable/story fallback if neither is Story/Blacksmith
+  const budgetCraft = positives.find(
+    (r) =>
+      (r.acquisitionCategory === 'Blacksmith' || r.acquisitionCategory === 'Story') &&
+      !out.some((o) => o.entityId === r.entityId),
+  );
+  if (budgetCraft && out.length < 3) {
+    out.push({
+      entityId: budgetCraft.entityId,
+      name: budgetCraft.name,
+      labelUa: 'Бюджетний крафт/сюжет',
+      dropSourceUa: budgetCraft.dropSourceUa,
+      impactDeltaPct: budgetCraft.practicalDamageDeltaPct,
+      ehpDeltaPct: budgetCraft.ehpDeltaPct,
+    });
+  }
+
+  return out.slice(0, 3);
+}
+
+export function diagnoseSquadLoadout(
+  squad: SquadLoadout,
+  boss: BossDef,
+  catalog: GameCatalog,
+): DiagnosticFinding[] {
+  const baseEval = evaluateSquadAgainstBoss(squad, boss, catalog);
+  const findings: DiagnosticFinding[] = [];
+
+  for (let hIdx = 0; hIdx < 4; hIdx++) {
+    const slot = squad.heroes[hIdx];
+    if (!slot?.heroId) continue;
+    const heroDef = catalog.heroes.find((h) => h.id === slot.heroId);
+    if (!heroDef) continue;
+
+    const heroNameUa = baseEval.heroBreakdowns[hIdx].displayName;
+    const isFrontline = baseEval.frontlineSlotIndex === hIdx;
+    const frontlineDying = isFrontline && !baseEval.survivesFullFight;
+
+    // Inspect both Gear slots
+    for (const gIdx of [0, 1] as const) {
+      const eq = slot.gear[gIdx];
+      const slotTarget: SlotTarget = { kind: 'gear', heroIndex: hIdx, gearIndex: gIdx };
+      const ranked = rankCandidatesForSlot(squad, boss, catalog, slotTarget, {
+        rollGrade: eq?.rollGrade ?? 'A',
+        upgradeLevel: eq?.upgradeLevel ?? 6,
+      });
+
+      if (!eq) {
+        const reps = pickTopReplacements(ranked, frontlineDying);
+        if (reps.length > 0) {
+          findings.push({
+            id: `empty-gear-${hIdx}-${gIdx}`,
+            severity: 'warning',
+            slotTarget,
+            heroNameUa,
+            currentItemName: 'Порожній слот',
+            titleUa: `${heroNameUa}: не одягнений предмет у слоті ${gIdx + 1}`,
+            reasonUa: 'Вільний слот спорядження втрачає велику частку статів та командну активку.',
+            replacements: reps,
+          });
+        }
+        continue;
+      }
+
+      const gearDef = catalog.gear.find((g) => g.id === eq.gearId);
+      if (!gearDef) continue;
+
+      // 1. Duplicate identical gear on same hero
+      if (gIdx === 1 && slot.gear[0]?.gearId === eq.gearId) {
+        const reps = pickTopReplacements(ranked, frontlineDying);
+        findings.push({
+          id: `dup-gear-${hIdx}`,
+          severity: 'warning',
+          slotTarget,
+          heroNameUa,
+          currentItemName: gearDef.name,
+          titleUa: `${heroNameUa}: два однакові предмети (${gearDef.name})`,
+          reasonUa:
+            'Унікальна пасивка та активна здібність одного й того ж предмета не стакаються двічі на одному герої — другий слот працює лише як «голі стати».',
+          replacements: reps,
+        });
+        continue;
+      }
+
+      // 2. Frontline dying early while wearing weak or non-tank gear
+      if (frontlineDying && (gearDef.role !== 'Tank' || gearDef.tier === 'C')) {
+        const reps = pickTopReplacements(ranked, true);
+        if (reps.length > 0) {
+          findings.push({
+            id: `dying-tank-gear-${hIdx}-${gIdx}`,
+            severity: 'critical',
+            slotTarget,
+            heroNameUa,
+            currentItemName: gearDef.name,
+            titleUa: `${heroNameUa}: фронтлайн падає на ${Math.round(baseEval.expectedSurvivalSec)}с із ${boss.durationSec}с`,
+            reasonUa: `Танк не витримує тиск боса з предметом «${gearDef.name}» (${gearDef.role}). Заміна на профільну танкову броню врятує беклайн і підніме підсумковий урон за рейд.`,
+            replacements: reps,
+          });
+          continue;
+        }
+      }
+
+      // 3. Dead conditional synergy (+35% vs Burn / Bleed with <25% status uptime)
+      if (gearDef.conditionalBonus) {
+        const statusType = gearDef.conditionalBonus.requiresStatus;
+        const uptime =
+          statusType === 'Burn' ? baseEval.statusUptimes.burn : baseEval.statusUptimes.bleed;
+        if (uptime < 0.25) {
+          const reps = pickTopReplacements(ranked, false);
+          const statusLabel = statusType === 'Burn' ? 'Burn (підпал)' : 'Bleed (кровотеча)';
+          findings.push({
+            id: `dead-cond-${hIdx}-${gIdx}`,
+            severity: 'critical',
+            slotTarget,
+            heroNameUa,
+            currentItemName: gearDef.name,
+            titleUa: `${heroNameUa}: не працює пасивка «${gearDef.name}»`,
+            reasonUa: `Предмет вимагає статус ${statusLabel} для бонусу +${gearDef.conditionalBonus.dmgBonusPct}%, але аптайм ${statusType} у поточній команді становить лише ${Math.round(uptime * 100)}%. Пасивка фактично мертва.`,
+            replacements: reps,
+          });
+          continue;
+        }
+      }
+
+      // 4. Role mismatch (e.g. Tank armor on backline DPS, or pure DPS gear on pure Support)
+      if (!gearDef.recommendedRoles.includes(heroDef.role)) {
+        const reps = pickTopReplacements(ranked, frontlineDying);
+        if (reps.length > 0) {
+          findings.push({
+            id: `role-mismatch-${hIdx}-${gIdx}`,
+            severity: 'warning',
+            slotTarget,
+            heroNameUa,
+            currentItemName: gearDef.name,
+            titleUa: `${heroNameUa}: шмот не підходить за роллю (${gearDef.role} → ${heroDef.role})`,
+            reasonUa: `«${gearDef.name}» розрахований на роль ${gearDef.role}, тому на герої ролі ${heroDef.role} дає значно менше користі для рейду, ніж профільне спорядження.`,
+            replacements: reps,
+          });
+          continue;
+        }
+      }
+
+      // 5. Outgrown starter C-tier gear
+      if (gearDef.tier === 'C') {
+        const reps = pickTopReplacements(ranked, frontlineDying);
+        if (reps.length > 0) {
+          findings.push({
+            id: `outgrown-gear-${hIdx}-${gIdx}`,
+            severity: 'tip',
+            slotTarget,
+            heroNameUa,
+            currentItemName: gearDef.name,
+            titleUa: `${heroNameUa}: застарілий стартовий предмет (${gearDef.name})`,
+            reasonUa:
+              'Стартовий предмет із World 1 майже не має рейдових множників — його легко замінити безкоштовним крафтом або дропом із постійних рейдів.',
+            replacements: reps,
+          });
+        }
+      }
+    }
+
+    // Inspect Crest slot
+    const crestTarget: SlotTarget = { kind: 'crest', heroIndex: hIdx };
+    const crestDef = slot.crestId ? catalog.crests.find((c) => c.id === slot.crestId) : null;
+    const rankedCrests = rankCandidatesForSlot(squad, boss, catalog, crestTarget);
+
+    if (frontlineDying && (!crestDef || !crestDef.recommendedRoles.includes('Tank'))) {
+      const reps = pickTopReplacements(rankedCrests, true);
+      if (reps.length > 0) {
+        findings.push({
+          id: `dying-tank-crest-${hIdx}`,
+          severity: 'critical',
+          slotTarget: crestTarget,
+          heroNameUa,
+          currentItemName: crestDef?.name ?? 'Без креста',
+          titleUa: `${heroNameUa}: танку потрібен захисний Крест`,
+          reasonUa: `Фронтлайн гине до кінця таймера боса, а поточний крест «${crestDef?.name ?? 'Порожньо'}» не дає достатньо %HP та Defense.`,
+          replacements: reps,
+        });
+      }
+    } else if (crestDef && !crestDef.recommendedRoles.includes(heroDef.role)) {
+      const reps = pickTopReplacements(rankedCrests, false);
+      if (reps.length > 0) {
+        findings.push({
+          id: `crest-mismatch-${hIdx}`,
+          severity: 'warning',
+          slotTarget: crestTarget,
+          heroNameUa,
+          currentItemName: crestDef.name,
+          titleUa: `${heroNameUa}: крест «${crestDef.name}» не під роль ${heroDef.role}`,
+          reasonUa: `Крест орієнтований на ${crestDef.recommendedRoles.join('/')}, що знижує потенціал ${heroNameUa} у рейді.`,
+          replacements: reps,
+        });
+      }
+    }
+  }
+
+  // Check Pet & Pet Amulet
+  if (!squad.pet.petId) {
+    const rankedPets = rankCandidatesForSlot(squad, boss, catalog, { kind: 'pet' });
+    const reps = pickTopReplacements(rankedPets, !baseEval.survivesFullFight);
+    if (reps.length > 0) {
+      findings.push({
+        id: 'missing-pet',
+        severity: 'warning',
+        slotTarget: { kind: 'pet' },
+        currentItemName: 'Без пета',
+        titleUa: 'Не вибраний активний Пет',
+        reasonUa: 'Пет працює як безсмертний 5-й член команди, роздаючи командні пасивки та активний скіл.',
+        replacements: reps,
+      });
+    }
+  } else if (!squad.pet.amulet) {
+    const rankedAmulets = rankCandidatesForSlot(squad, boss, catalog, { kind: 'petAmulet' });
+    const reps = pickTopReplacements(rankedAmulets, !baseEval.survivesFullFight);
+    if (reps.length > 0) {
+      findings.push({
+        id: 'missing-pet-amulet',
+        severity: 'tip',
+        slotTarget: { kind: 'petAmulet' },
+        currentItemName: 'Без амулета пета',
+        titleUa: 'На петі не одягнений Амулет (Pet Charm)',
+        reasonUa: 'Амулет множить базові пасивки самого пета (+2%…+12%) і додає прямі бонуси всій команді.',
+        replacements: reps,
+      });
+    }
+  }
+
+  const severityOrder = { critical: 0, warning: 1, tip: 2 };
+  findings.sort((a, b) => severityOrder[a.severity] - severityOrder[b.severity]);
+  return findings;
+}

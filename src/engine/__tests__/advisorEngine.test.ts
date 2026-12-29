@@ -1,0 +1,124 @@
+import { describe, expect, it } from 'vitest';
+import { DEFAULT_CATALOG, DEFAULT_STARTER_SQUAD } from '../../data';
+import type { BossDef, SquadLoadout } from '../../types/game';
+import { diagnoseSquadLoadout, rankCandidatesForSlot } from '../advisorEngine';
+
+function cloneSquad(s: SquadLoadout = DEFAULT_STARTER_SQUAD): SquadLoadout {
+  return JSON.parse(JSON.stringify(s)) as SquadLoadout;
+}
+
+describe('advisorEngine', () => {
+  const owlBoss = DEFAULT_CATALOG.bosses.find((b) => b.id === 'owl-empress-raid')!;
+
+  it('ranks DPS gear above Tank gear for a backline DPS slot and respects includeTradingOnly=false', () => {
+    const squad = cloneSquad();
+    const rankedAll = rankCandidatesForSlot(
+      squad,
+      owlBoss,
+      DEFAULT_CATALOG,
+      { kind: 'gear', heroIndex: 1, gearIndex: 1 },
+      { rollGrade: 'A', upgradeLevel: 6, includeTradingOnly: true },
+    );
+
+    expect(rankedAll.length).toBe(DEFAULT_CATALOG.gear.length);
+    const topGear = DEFAULT_CATALOG.gear.find((g) => g.id === rankedAll[0].entityId)!;
+    expect(topGear.role).toBe('DPS');
+    expect(rankedAll[0].reasonsUa.length).toBeGreaterThan(0);
+
+    const rankedFarmable = rankCandidatesForSlot(
+      squad,
+      owlBoss,
+      DEFAULT_CATALOG,
+      { kind: 'gear', heroIndex: 1, gearIndex: 1 },
+      { rollGrade: 'A', upgradeLevel: 6, includeTradingOnly: false },
+    );
+    expect(
+      rankedFarmable.some((r) => {
+        const g = DEFAULT_CATALOG.gear.find((x) => x.id === r.entityId);
+        return g?.acquisitionCategory === 'TradingOnly' && !r.isCurrent;
+      }),
+    ).toBe(false);
+  });
+
+  it('detects dead conditional passive (+35% vs Bleed with 0% Bleed uptime) and suggests farmable replacements (Review Focus #4)', () => {
+    const squad = cloneSquad();
+    // Remove all Bleed sources from squad (replace Abyssal Carapace & Arsenal Horror's Maw)
+    squad.heroes[0].gear = [
+      { gearId: 'palehorn-helm', rollGrade: 'S', upgradeLevel: 8 },
+      { gearId: 'owl-empress-feather-cloak', rollGrade: 'S', upgradeLevel: 8 },
+    ];
+    squad.heroes[1].gear = [
+      { gearId: 'mad-clown-scythe', rollGrade: 'A', upgradeLevel: 6 },
+      { gearId: 'mask-of-the-owl-empress', rollGrade: 'A', upgradeLevel: 6 },
+    ];
+
+    const findings = diagnoseSquadLoadout(squad, owlBoss, DEFAULT_CATALOG);
+    const deadBleed = findings.find(
+      (f) =>
+        f.slotTarget.kind === 'gear' &&
+        f.slotTarget.heroIndex === 1 &&
+        f.slotTarget.gearIndex === 0,
+    );
+
+    expect(deadBleed).toBeDefined();
+    expect(deadBleed!.reasonUa).toMatch(/Bleed|кровотеч/i);
+    expect(deadBleed!.replacements.length).toBeGreaterThan(0);
+    expect(deadBleed!.replacements[0].dropSourceUa.length).toBeGreaterThan(5);
+    expect(deadBleed!.replacements[0].impactDeltaPct).toBeGreaterThan(0);
+  });
+
+  it('detects role mismatch (Tank helm on DPS carry) and duplicate identical gear on one hero (Review Focus #2)', () => {
+    const squad = cloneSquad();
+    // Tank helm on Soul King (DPS)
+    squad.heroes[1].gear[1] = { gearId: 'palehorn-helm', rollGrade: 'A', upgradeLevel: 6 };
+    // Duplicate Hellfire Fang on Crimson Lioness
+    squad.heroes[2].gear = [
+      { gearId: 'hellfire-fang', rollGrade: 'A', upgradeLevel: 6 },
+      { gearId: 'hellfire-fang', rollGrade: 'A', upgradeLevel: 6 },
+    ];
+
+    const findings = diagnoseSquadLoadout(squad, owlBoss, DEFAULT_CATALOG);
+
+    const roleMismatch = findings.find(
+      (f) =>
+        f.slotTarget.kind === 'gear' &&
+        f.slotTarget.heroIndex === 1 &&
+        f.slotTarget.gearIndex === 1,
+    );
+    expect(roleMismatch).toBeDefined();
+    expect(roleMismatch!.replacements.length).toBeGreaterThan(0);
+
+    const dupWarning = findings.find(
+      (f) =>
+        f.slotTarget.kind === 'gear' &&
+        f.slotTarget.heroIndex === 2 &&
+        f.slotTarget.gearIndex === 1,
+    );
+    expect(dupWarning).toBeDefined();
+    expect(dupWarning!.reasonUa).toMatch(/дубл|однаков|пасивк/i);
+  });
+
+  it('flags dying frontline Tank and recommends defensive gear/crest replacements when frontline wipes early', () => {
+    const lethalBoss: BossDef = {
+      ...owlBoss,
+      durationSec: 180,
+      dpsPressure: 2700,
+    };
+    const squad = cloneSquad();
+    squad.heroes[0].gear = [
+      { gearId: 'ribcage-arm-cannon', rollGrade: 'C', upgradeLevel: 0 },
+      { gearId: 'ribcage-plate', rollGrade: 'C', upgradeLevel: 0 },
+    ];
+    squad.heroes[0].crestId = 'thunder-breathing';
+
+    const findings = diagnoseSquadLoadout(squad, lethalBoss, DEFAULT_CATALOG);
+    const tankCritical = findings.filter(
+      (f) =>
+        f.severity === 'critical' &&
+        ((f.slotTarget.kind === 'gear' && f.slotTarget.heroIndex === 0) ||
+          (f.slotTarget.kind === 'crest' && f.slotTarget.heroIndex === 0)),
+    );
+    expect(tankCritical.length).toBeGreaterThan(0);
+    expect(tankCritical[0].replacements.length).toBeGreaterThan(0);
+  });
+});
