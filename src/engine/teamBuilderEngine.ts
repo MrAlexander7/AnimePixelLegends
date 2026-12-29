@@ -1,0 +1,837 @@
+import type {
+  AccountBuffs,
+  BossDef,
+  CrestDef,
+  Element,
+  EquippedGear,
+  EquippedHeroSlot,
+  GameCatalog,
+  GearDef,
+  HeroDef,
+  OwnedRoster,
+  Rarity,
+  SquadLoadout,
+  TeamUpDef,
+} from '../types/game';
+import {
+  evaluateSquadAgainstBoss,
+  getElementMultiplier,
+  type SquadEvaluation,
+} from './combatEngine';
+import { resolveHeroBaseStats } from './statCalculator';
+
+export interface AutoBuildResult {
+  squad: SquadLoadout;
+  evaluation: SquadEvaluation;
+  reasonsUa: string[];
+  farmNextStepsUa: string[];
+  missingElementWarningUa?: string;
+}
+
+const ELEMENT_UA: Record<Element, string> = {
+  Fire: 'Вогонь',
+  Water: 'Вода',
+  Nature: 'Природа',
+  Light: 'Світло',
+  Dark: 'Темрява',
+};
+
+const TIER_WEIGHT: Record<string, number> = {
+  'S+': 1.38,
+  S: 1.24,
+  A: 1.1,
+  B: 0.98,
+  C: 0.88,
+  D: 0.8,
+};
+
+const CREST_MAX_ORDER: Record<'Legendary' | 'Mythic' | 'Secret', Set<Rarity>> = {
+  Legendary: new Set<Rarity>(['Common', 'Rare', 'Epic', 'Legendary']),
+  Mythic: new Set<Rarity>(['Common', 'Rare', 'Epic', 'Legendary', 'Mythic']),
+  Secret: new Set<Rarity>(['Common', 'Rare', 'Epic', 'Legendary', 'Mythic', 'Secret', 'Divine']),
+};
+
+function makeEmptyHeroSlot(): EquippedHeroSlot {
+  return {
+    heroId: null,
+    level: 60,
+    awakened: false,
+    limitBreak: 0,
+    gear: [null, null],
+    crestId: null,
+  };
+}
+
+function quickIndividualHeroScore(
+  hero: HeroDef,
+  awakened: boolean,
+  boss: BossDef,
+): number {
+  const isAwk = awakened && hero.canAwaken;
+  const level = isAwk ? 80 : 60;
+  const { baseAtk, baseHp } = resolveHeroBaseStats(hero, {
+    heroId: hero.id,
+    level,
+    awakened: isAwk,
+    limitBreak: 0,
+    gear: [null, null],
+    crestId: null,
+  });
+
+  const elemMult = getElementMultiplier(hero.element, boss.element);
+  const tierMult = TIER_WEIGHT[hero.tier] ?? 1;
+  const isPvp = boss.mode === 'ArenaPvP';
+
+  if (hero.role === 'Tank') {
+    const dr =
+      (hero.teamAura?.damageReductionPct ?? 0) +
+      (isAwk ? (hero.awakenedBonus?.extraTeamAura?.damageReductionPct ?? 0) : 0);
+    const undyingBonus = hero.survival?.undyingDurationSec ? 1.2 : 1.0;
+    return (baseHp / 10) * (1 + (hero.baseDefPct + dr) / 100) * tierMult * undyingBonus;
+  }
+
+  if (hero.role === 'Support') {
+    const aura = hero.teamAura;
+    const awkAura = isAwk ? hero.awakenedBonus?.extraTeamAura : undefined;
+    const atkBuff = (aura?.atkPct ?? 0) + (awkAura?.atkPct ?? 0);
+    const energyBuff = (aura?.energyGainPct ?? 0) + (awkAura?.energyGainPct ?? 0);
+    const ampBuff = (aura?.damageTakenAmpPct ?? 0) + (awkAura?.damageTakenAmpPct ?? 0);
+    const healBuff =
+      ((aura?.healHpPerSecPct ?? 0) + (awkAura?.healHpPerSecPct ?? 0)) *
+      (boss.healingMultiplier ?? 1);
+    const controlBonus =
+      hero.statusInflictions?.some((s) => s.type === 'Freeze' || s.type === 'TimeStop') ? 140 : 0;
+    return (
+      (atkBuff * 14 + energyBuff * 11 + ampBuff * 16 + healBuff * 55 + controlBonus) *
+      tierMult *
+      (elemMult >= 1.2 ? 1.12 : 1)
+    );
+  }
+
+  // DPS score
+  const bossBonus = isPvp
+    ? 1
+    : 1 +
+      (hero.bossDamageBonusPct + (isAwk ? (hero.awakenedBonus?.extraBossDmgPct ?? 0) : 0)) / 100;
+  const pvpUtility = isPvp
+    ? (hero.hasEnergyLock ? 1.22 : 1) *
+      (hero.hasAntiHeal ? 1.16 : 1) *
+      (hero.statusInflictions?.some((s) => s.type === 'TimeStop' || s.type === 'Freeze')
+        ? 1.2
+        : 1) *
+      (16 / Math.max(12, hero.ultCooldownSec))
+    : 1;
+
+  return (
+    baseAtk *
+    hero.baseAtkSpeed *
+    (1 + hero.ultMultiplierPct / 1200) *
+    elemMult *
+    bossBonus *
+    tierMult *
+    pvpUtility
+  );
+}
+
+function frontlinePlacementPriority(hero: HeroDef, awakened: boolean): number {
+  const isAwk = awakened && hero.canAwaken;
+  const { baseHp } = resolveHeroBaseStats(hero, {
+    heroId: hero.id,
+    level: isAwk ? 80 : 60,
+    awakened: isAwk,
+    limitBreak: 0,
+    gear: [null, null],
+    crestId: null,
+  });
+  const roleBase = hero.role === 'Tank' ? 100_000 : hero.attackType === 'Melee' ? 30_000 : 0;
+  const supportPenalty = hero.role === 'Support' && hero.attackType === 'Ranged' ? -15_000 : 0;
+  const survivalBonus =
+    (hero.survival?.undyingDurationSec ? 4000 : 0) + (hero.survival?.selfRevive ? 2500 : 0);
+  return roleBase + supportPenalty + survivalBonus + baseHp * (1 + hero.baseDefPct / 100);
+}
+
+function orderHeroesFrontToBack(
+  heroes: HeroDef[],
+  ownedRoster: OwnedRoster,
+): [HeroDef | null, HeroDef | null, HeroDef | null, HeroDef | null] {
+  const sorted = [...heroes].sort((a, b) => {
+    const awkA = Boolean(ownedRoster.heroes[a.id]?.awakened);
+    const awkB = Boolean(ownedRoster.heroes[b.id]?.awakened);
+    return frontlinePlacementPriority(b, awkB) - frontlinePlacementPriority(a, awkA);
+  });
+  return [sorted[0] ?? null, sorted[1] ?? null, sorted[2] ?? null, sorted[3] ?? null];
+}
+
+function pickBestCrestForHero(
+  hero: HeroDef,
+  allowedCrests: CrestDef[],
+  isPvp: boolean,
+): string | null {
+  if (allowedCrests.length === 0) return null;
+  let best: CrestDef | null = null;
+  let bestScore = -1;
+
+  for (const c of allowedCrests) {
+    const roleMatch = c.recommendedRoles.includes(hero.role) ? 1.5 : 0.7;
+    let raw = 0;
+    if (hero.role === 'Tank') {
+      raw =
+        (c.stats.hpPct ?? 0) * 2.2 +
+        (c.stats.defensePct ?? 0) * 2.6 +
+        (c.stats.dodgePct ?? 0) * 1.8 +
+        (c.stats.healingPct ?? 0) * 1.1;
+    } else if (hero.role === 'Support') {
+      raw =
+        (c.stats.energyGainPct ?? 0) * 2.6 +
+        (c.stats.atkSpeedPct ?? 0) * 1.6 +
+        (c.stats.hpPct ?? 0) * 1.3 +
+        (c.stats.atkPct ?? 0) * 1.2;
+    } else {
+      raw =
+        (c.stats.atkPct ?? 0) * 2.4 +
+        (c.stats.critDmgPct ?? 0) * 1.3 +
+        (c.stats.critChancePct ?? 0) * 1.8 +
+        (c.stats.atkSpeedPct ?? 0) * (isPvp ? 2.1 : 1.5) +
+        (c.stats.specialDmgPct ?? 0) * 1.4 +
+        (c.stats.bossDmgPct ?? 0) * (isPvp ? 0.3 : 2.2) +
+        (c.stats.energyGainPct ?? 0) * (isPvp ? 2.0 : 1.0);
+    }
+    const score = raw * roleMatch;
+    if (score > bestScore) {
+      bestScore = score;
+      best = c;
+    }
+  }
+  return best?.id ?? null;
+}
+
+function scoreGearForHero(
+  gear: GearDef,
+  hero: HeroDef,
+  isLeadFront: boolean,
+  hasSquadBurn: boolean,
+  hasSquadBleed: boolean,
+  boss: BossDef,
+): number {
+  const tierVal = TIER_WEIGHT[gear.tier] ?? 1;
+  const isPvp = boss.mode === 'ArenaPvP';
+  const imm = new Set(boss.immunities ?? []);
+
+  if (hero.role === 'Tank' || (isLeadFront && boss.dpsPressure >= 1650 && hero.role !== 'DPS')) {
+    const roleFit = gear.role === 'Tank' ? 2.2 : gear.role === 'Support' ? 1.1 : 0.45;
+    const hp = gear.statRangesBase.hpFlat?.[1] ?? 0;
+    const def = gear.statRangesBase.defensePct?.[1] ?? 0;
+    const dodge = gear.statRangesBase.dodgePct?.[1] ?? 0;
+    const auraScore =
+      ((gear.teamAura?.damageReductionPct ?? 0) * 18 +
+        (gear.teamAura?.atkPct ?? 0) * 10 +
+        (gear.teamAura?.damageTakenAmpPct ?? 0) * 12) +
+      (gear.survival?.waveResurrect ? 320 : 0) +
+      (gear.survival?.undyingDurationSec ? 210 : 0);
+    const statusUtility =
+      gear.statusInflictions?.some((s) => s.type === 'Bleed' && !imm.has('Bleed')) ? 140 : 0;
+    return (hp * 0.25 + def * 18 + dodge * 13 + auraScore + statusUtility) * roleFit * tierVal;
+  }
+
+  if (hero.role === 'Support') {
+    const roleFit = gear.role === 'Support' ? 2.3 : gear.role === 'Tank' ? 1.0 : 0.55;
+    const energy = gear.statRangesBase.energyGainPct?.[1] ?? 0;
+    const heal = (gear.statRangesBase.healingPct?.[1] ?? 0) * (boss.healingMultiplier ?? 1);
+    const aura =
+      (gear.teamAura?.atkPct ?? 0) * 20 +
+      (gear.teamAura?.energyGainPct ?? 0) * 18 +
+      (gear.teamAura?.bossDmgPct ?? 0) * (isPvp ? 3 : 16) +
+      (gear.teamAura?.damageTakenAmpPct ?? 0) * 20 +
+      (gear.teamAura?.healHpPerSecPct ?? 0) * 55 * (boss.healingMultiplier ?? 1);
+    const waveRes = gear.survival?.waveResurrect ? 260 : 0;
+    return (energy * 14 + heal * 7 + aura + waveRes) * roleFit * tierVal;
+  }
+
+  // DPS gear scoring
+  const roleFit = gear.role === 'DPS' ? 2.4 : gear.role === 'Support' ? 0.75 : 0.35;
+  const atk = gear.statRangesBase.atkFlat?.[1] ?? 0;
+  const crit = gear.statRangesBase.critChancePct?.[1] ?? 0;
+  const cdmg = gear.statRangesBase.critDmgPct?.[1] ?? 0;
+  const spd = gear.statRangesBase.atkSpeedPct?.[1] ?? 0;
+  const spec = gear.statRangesBase.specialDmgPct?.[1] ?? 0;
+  const bossDmg = (gear.statRangesBase.bossDmgPct?.[1] ?? 0) * (isPvp ? 0.2 : 1.0);
+  const ramp = gear.rampBonus ? gear.rampBonus.maxAtkPct * (isPvp ? 3.5 : 8.5) : 0;
+  const active = gear.activeAbility?.atkMultiplierPct
+    ? (gear.activeAbility.atkMultiplierPct / Math.max(10, gear.activeAbility.cooldownSec)) * 9
+    : 0;
+  const ab = gear.statusInflictions?.some((s) => s.type === 'ArmorBreak') ? 190 : 0;
+
+  let condBonus = 0;
+  if (gear.conditionalBonus) {
+    const req = gear.conditionalBonus.requiresStatus;
+    const activeStatus =
+      req === 'Burn'
+        ? hasSquadBurn && !imm.has('Burn')
+        : hasSquadBleed && !imm.has('Bleed');
+    condBonus = activeStatus ? gear.conditionalBonus.dmgBonusPct * 9 : -120;
+  }
+
+  return (
+    (atk * 2.6 + crit * 8 + cdmg * 3.4 + spd * 6 + spec * 4.2 + bossDmg * 13 + ramp + active + ab + condBonus) *
+    roleFit *
+    tierVal
+  );
+}
+
+function buildEquippedSquadForTuple(
+  orderedHeroes: [HeroDef | null, HeroDef | null, HeroDef | null, HeroDef | null],
+  ownedRoster: OwnedRoster,
+  boss: BossDef,
+  gearPool: GearDef[],
+  allowedCrests: CrestDef[],
+  bestPetId: string | null,
+  bestAmuletId: string | null,
+): SquadLoadout {
+  const isPvp = boss.mode === 'ArenaPvP';
+  const remainingCopies = new Map<string, number>();
+  for (const g of gearPool) {
+    if (ownedRoster.sandboxUnlimitedGear) {
+      remainingCopies.set(g.id, 99);
+    } else {
+      const count = Math.max(0, Math.floor(ownedRoster.gearCopies[g.id] ?? 0));
+      if (count > 0) remainingCopies.set(g.id, count);
+    }
+  }
+
+  const hasHeroBurn = orderedHeroes.some((h) =>
+    h?.statusInflictions?.some((s) => s.type === 'Burn'),
+  );
+  const hasHeroBleed = orderedHeroes.some((h) =>
+    h?.statusInflictions?.some((s) => s.type === 'Bleed'),
+  );
+  const hasOwnedBleedGear = gearPool.some(
+    (g) =>
+      (remainingCopies.get(g.id) ?? 0) > 0 &&
+      g.statusInflictions?.some((s) => s.type === 'Bleed'),
+  );
+  const hasSquadBurn = hasHeroBurn;
+  const hasSquadBleed = hasHeroBleed || hasOwnedBleedGear;
+
+  const slots: [EquippedHeroSlot, EquippedHeroSlot, EquippedHeroSlot, EquippedHeroSlot] = [
+    makeEmptyHeroSlot(),
+    makeEmptyHeroSlot(),
+    makeEmptyHeroSlot(),
+    makeEmptyHeroSlot(),
+  ];
+
+  // Populate base hero slots + crests
+  for (let i = 0; i < 4; i++) {
+    const h = orderedHeroes[i];
+    if (!h) continue;
+    const isAwk = Boolean(ownedRoster.heroes[h.id]?.awakened) && h.canAwaken;
+    slots[i] = {
+      heroId: h.id,
+      level: isAwk ? 80 : 60,
+      awakened: isAwk,
+      limitBreak: 0,
+      gear: [null, null],
+      crestId: pickBestCrestForHero(h, allowedCrests, isPvp),
+    };
+  }
+
+  // Assign physical gear copies in priority order: Lead Tank -> Highest DPS -> Other DPS -> Supports
+  const slotAssignmentOrder = [0, 1, 2, 3]
+    .filter((idx) => orderedHeroes[idx] !== null)
+    .sort((idxA, idxB) => {
+      const hA = orderedHeroes[idxA]!;
+      const hB = orderedHeroes[idxB]!;
+      const prio = (h: HeroDef, idx: number) => {
+        if (idx === 0 && h.role === 'Tank') return 1000;
+        if (h.role === 'DPS')
+          return 500 + quickIndividualHeroScore(h, Boolean(ownedRoster.heroes[h.id]?.awakened), boss) * 0.01;
+        if (h.role === 'Tank') return 300;
+        return 200;
+      };
+      return prio(hB, idxB) - prio(hA, idxA);
+    });
+
+  for (const slotIdx of slotAssignmentOrder) {
+    const h = orderedHeroes[slotIdx]!;
+    let firstPickedId: string | null = null;
+
+    for (const gearSlotIdx of [0, 1] as const) {
+      let bestGear: GearDef | null = null;
+      let bestScore = -Infinity;
+
+      for (const g of gearPool) {
+        const avail = remainingCopies.get(g.id) ?? 0;
+        if (avail <= 0) continue;
+        // Hard Update 3.2 Rule: NEVER assign two copies of the same gearId to a single hero
+        if (firstPickedId !== null && g.id === firstPickedId) continue;
+
+        const sc = scoreGearForHero(g, h, slotIdx === 0, hasSquadBurn, hasSquadBleed, boss);
+        if (sc > bestScore) {
+          bestScore = sc;
+          bestGear = g;
+        }
+      }
+
+      if (bestGear) {
+        const eq: EquippedGear = {
+          gearId: bestGear.id,
+          rollGrade: ownedRoster.defaultGearGrade,
+          upgradeLevel: ownedRoster.defaultGearLevel,
+        };
+        slots[slotIdx].gear[gearSlotIdx] = eq;
+        remainingCopies.set(bestGear.id, (remainingCopies.get(bestGear.id) ?? 1) - 1);
+        if (gearSlotIdx === 0) firstPickedId = bestGear.id;
+      }
+    }
+  }
+
+  return {
+    id: 'auto-built-squad',
+    name: `Автозбірка: ${boss.name}`,
+    heroes: slots,
+    pet: {
+      petId: bestPetId,
+      rollPercent: 110,
+      stars: 2,
+      shiny: false,
+      amulet: bestAmuletId
+        ? {
+            amuletId: bestAmuletId,
+            rollGrade: ownedRoster.defaultGearGrade,
+          }
+        : null,
+    },
+  };
+}
+
+function fastAnalyticalTupleScore(
+  tuple: HeroDef[],
+  indivScores: Map<string, number>,
+  teamUps: TeamUpDef[],
+  boss: BossDef,
+): number {
+  let sum = 0;
+  let tankCount = 0;
+  let supportCount = 0;
+  let dpsCount = 0;
+  const idSet = new Set<string>();
+
+  for (const h of tuple) {
+    idSet.add(h.id);
+    sum += indivScores.get(h.id) ?? 0;
+    if (h.role === 'Tank') tankCount++;
+    else if (h.role === 'Support') supportCount++;
+    else dpsCount++;
+  }
+
+  // Team-Up bond bonus (respecting single highest atkPct bond per hero)
+  const bestBondAtkByHero = new Map<string, number>();
+  for (const bond of teamUps) {
+    if (bond.heroIds.every((id) => idSet.has(id))) {
+      const atkPct = bond.bonusStats.atkPct ?? 0;
+      const drBonus = bond.damageReductionPct ?? 0;
+      for (const hid of bond.heroIds) {
+        const cur = bestBondAtkByHero.get(hid) ?? 0;
+        const val = atkPct + drBonus * 0.4;
+        if (val > cur) bestBondAtkByHero.set(hid, val);
+      }
+    }
+  }
+
+  let bondBonus = 0;
+  for (const [hid, pct] of bestBondAtkByHero.entries()) {
+    bondBonus += (indivScores.get(hid) ?? 200) * (pct / 100) * 1.15;
+  }
+
+  // Role composition balance bonus
+  let balanceMult = 1.0;
+  if (tankCount === 1) balanceMult += 0.24;
+  else if (tankCount === 2) balanceMult += boss.dpsPressure >= 1650 ? 0.16 : -0.05;
+  else if (tankCount === 0) balanceMult -= boss.dpsPressure >= 1350 ? 0.22 : 0.05;
+
+  if (supportCount === 1) balanceMult += 0.18;
+  else if (supportCount >= 2) balanceMult -= 0.12;
+
+  if (dpsCount >= 2) balanceMult += 0.15;
+  else if (dpsCount === 0) balanceMult -= 0.45;
+
+  return (sum + bondBonus) * balanceMult;
+}
+
+export function autoBuildBestTeam(
+  ownedRoster: OwnedRoster,
+  boss: BossDef,
+  catalog: GameCatalog,
+  accountBuffs?: AccountBuffs,
+): AutoBuildResult {
+  const teamUps = catalog.teamUps ?? [];
+  const allowedRarities = CREST_MAX_ORDER[ownedRoster.targetCrestTier] ?? CREST_MAX_ORDER.Mythic;
+  const allowedCrests = catalog.crests.filter((c) => allowedRarities.has(c.rarity));
+
+  // Filter owned & mode-eligible heroes
+  const ownedHeroes = catalog.heroes.filter((h) => Boolean(ownedRoster.heroes[h.id]?.owned));
+  const eligibleHeroes = boss.requiredCounterElement
+    ? ownedHeroes.filter((h) => h.element === boss.requiredCounterElement)
+    : ownedHeroes;
+
+  let missingElementWarningUa: string | undefined;
+  if (boss.requiredCounterElement && eligibleHeroes.length < 4) {
+    const reqElUa = ELEMENT_UA[boss.requiredCounterElement];
+    missingElementWarningUa =
+      eligibleHeroes.length === 0
+        ? `Домен «${boss.nameUa}» пускає ТІЛЬКИ героїв стихії ${reqElUa} (${boss.requiredCounterElement}), але в «Моєму Боксі» не відмічено жодного героя цієї стихії.`
+        : `Домен «${boss.nameUa}» пускає ТІЛЬКИ стихію ${reqElUa} (${boss.requiredCounterElement}). У вашому боксі знайдено ${eligibleHeroes.length} із 4 героїв цієї стихії — решта слотів залишені порожніми без штрафних стихій.`;
+  }
+
+  // Pre-pick best owned Pet & Amulet quickly
+  const ownedPets = catalog.pets.filter((p) => Boolean(ownedRoster.ownedPets[p.id]));
+  const ownedAmulets = catalog.petAmulets.filter((a) => Boolean(ownedRoster.ownedAmulets[a.id]));
+  const bestPet =
+    ownedPets.sort(
+      (a, b) => (TIER_WEIGHT[b.tier] ?? 1) - (TIER_WEIGHT[a.tier] ?? 1),
+    )[0] ?? null;
+  const bestAmulet =
+    ownedAmulets.sort((a, b) => b.petStatMultiplierPct - a.petStatMultiplierPct)[0] ?? null;
+
+  // Empty eligible pool fast exit
+  if (eligibleHeroes.length === 0) {
+    const emptySquad: SquadLoadout = {
+      id: 'auto-built-squad',
+      name: `Автозбірка: ${boss.name}`,
+      heroes: [
+        makeEmptyHeroSlot(),
+        makeEmptyHeroSlot(),
+        makeEmptyHeroSlot(),
+        makeEmptyHeroSlot(),
+      ],
+      pet: {
+        petId: bestPet?.id ?? null,
+        rollPercent: 110,
+        stars: 2,
+        shiny: false,
+        amulet:
+          bestPet && bestAmulet
+            ? { amuletId: bestAmulet.id, rollGrade: ownedRoster.defaultGearGrade }
+            : null,
+      },
+    };
+    const evaluation = evaluateSquadAgainstBoss(emptySquad, boss, catalog, accountBuffs);
+    const recommendedStarters = boss.requiredCounterElement
+      ? catalog.heroes
+          .filter((h) => h.element === boss.requiredCounterElement && (h.rarity === 'Rare' || h.rarity === 'Epic' || h.rarity === 'Legendary'))
+          .slice(0, 3)
+          .map((h) => h.name)
+          .join(', ')
+      : 'Checkered Swordsman, Bamboo Demon Girl, Shield Guardian';
+
+    return {
+      squad: emptySquad,
+      evaluation,
+      reasonsUa: [
+        missingElementWarningUa ?? 'У «Моєму Боксі» поки не вибрано жодного героя.',
+      ],
+      farmNextStepsUa: [
+        `Відмітьте наявних героїв у вкладці «Мій Бокс» або вибийте базових героїв під цей режим (${recommendedStarters}).`,
+        'Увімкніть швидкий пресет «Відмітити F2P Rare–Legendary» для миттєвого стартового розрахунку.',
+        'Додайте наявне спорядження або увімкніть режим «Пісочниця без ліміту копій» для тестування ендгейм-білдів.',
+      ],
+      ...(missingElementWarningUa ? { missingElementWarningUa } : {}),
+    };
+  }
+
+  // Compute individual hero scores
+  const indivScores = new Map<string, number>();
+  for (const h of eligibleHeroes) {
+    indivScores.set(
+      h.id,
+      quickIndividualHeroScore(h, Boolean(ownedRoster.heroes[h.id]?.awakened), boss),
+    );
+  }
+
+  // Generate candidate tuples
+  const candidateTuples: HeroDef[][] = [];
+  if (eligibleHeroes.length <= 4) {
+    candidateTuples.push([...eligibleHeroes]);
+  } else {
+    const byScore = [...eligibleHeroes].sort(
+      (a, b) => (indivScores.get(b.id) ?? 0) - (indivScores.get(a.id) ?? 0),
+    );
+    const topDps = byScore.filter((h) => h.role === 'DPS').slice(0, 6);
+    const topTanks = byScore.filter((h) => h.role === 'Tank').slice(0, 3);
+    const topSupports = byScore.filter((h) => h.role === 'Support').slice(0, 3);
+
+    const coreMap = new Map<string, HeroDef>();
+    for (const h of [...topDps, ...topTanks, ...topSupports]) {
+      coreMap.set(h.id, h);
+    }
+    // Ensure at least up to 11 heroes from byScore if roles are skewed
+    for (const h of byScore) {
+      if (coreMap.size >= 11) break;
+      coreMap.set(h.id, h);
+    }
+    const coreList = Array.from(coreMap.values());
+
+    const seenKeys = new Set<string>();
+    const addTuple = (arr: HeroDef[]) => {
+      if (arr.length !== 4) return;
+      const key = arr
+        .map((x) => x.id)
+        .sort()
+        .join('|');
+      if (!seenKeys.has(key)) {
+        seenKeys.add(key);
+        candidateTuples.push(arr);
+      }
+    };
+
+    // All 4-combinations of coreList (at most C(11, 4) = 330 tuples -> <1.5ms)
+    const n = coreList.length;
+    for (let i = 0; i < n - 3; i++) {
+      for (let j = i + 1; j < n - 2; j++) {
+        for (let k = j + 1; k < n - 1; k++) {
+          for (let l = k + 1; l < n; l++) {
+            addTuple([coreList[i], coreList[j], coreList[k], coreList[l]]);
+          }
+        }
+      }
+    }
+
+    // Explicitly inject complete owned & eligible Team-Up duos/trios paired with best complements
+    const eligibleMap = new Map(eligibleHeroes.map((h) => [h.id, h]));
+    const completeOwnedBonds = teamUps.filter((b) =>
+      b.heroIds.every((id) => eligibleMap.has(id)),
+    );
+
+    const complementPool = [
+      ...topTanks.slice(0, 2),
+      ...topSupports.slice(0, 2),
+      ...topDps.slice(0, 3),
+    ];
+
+    for (const bond of completeOwnedBonds) {
+      const bondHeroes = bond.heroIds.map((id) => eligibleMap.get(id)!);
+      const remNeeded = 4 - bondHeroes.length;
+      if (remNeeded === 1) {
+        for (const comp of complementPool) {
+          if (!bondHeroes.some((bh) => bh.id === comp.id)) {
+            addTuple([...bondHeroes, comp]);
+          }
+        }
+      } else if (remNeeded === 2) {
+        const comps = complementPool.filter((c) => !bondHeroes.some((bh) => bh.id === c.id));
+        for (let a = 0; a < comps.length - 1; a++) {
+          for (let b = a + 1; b < comps.length; b++) {
+            addTuple([...bondHeroes, comps[a], comps[b]]);
+          }
+        }
+      }
+    }
+  }
+
+  // Pre-filter owned gear pool once and trim by tier so Stage 2 runs in < 10ms even with 128 items unlocked
+  const ownedGearRaw = catalog.gear.filter((g) =>
+    ownedRoster.sandboxUnlimitedGear ? true : (ownedRoster.gearCopies[g.id] ?? 0) > 0,
+  );
+  const sortByTierDesc = (a: GearDef, b: GearDef) =>
+    (TIER_WEIGHT[b.tier] ?? 1) - (TIER_WEIGHT[a.tier] ?? 1);
+  const trimmedGearPool: GearDef[] =
+    ownedGearRaw.length <= 36
+      ? ownedGearRaw
+      : [
+          ...ownedGearRaw.filter((g) => g.role === 'DPS').sort(sortByTierDesc).slice(0, 16),
+          ...ownedGearRaw.filter((g) => g.role === 'Tank').sort(sortByTierDesc).slice(0, 10),
+          ...ownedGearRaw.filter((g) => g.role === 'Support').sort(sortByTierDesc).slice(0, 10),
+        ];
+
+  // Stage 1: Schwartzian transform O(N) scoring -> keep Top 6 finalists
+  const finalists = candidateTuples
+    .map((tuple) => ({
+      tuple,
+      score: fastAnalyticalTupleScore(tuple, indivScores, teamUps, boss),
+    }))
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 6)
+    .map((x) => x.tuple);
+
+  // Stage 2: Build full equipped squads and evaluate exact combat engine performance
+  let bestSquad: SquadLoadout | null = null;
+  let bestEval: SquadEvaluation | null = null;
+  let bestObjective = -Infinity;
+
+  for (const tuple of finalists) {
+    const ordered = orderHeroesFrontToBack(tuple, ownedRoster);
+    const candidateSquad = buildEquippedSquadForTuple(
+      ordered,
+      ownedRoster,
+      boss,
+      trimmedGearPool,
+      allowedCrests,
+      bestPet?.id ?? null,
+      bestPet && bestAmulet ? bestAmulet.id : null,
+    );
+    const ev = evaluateSquadAgainstBoss(candidateSquad, boss, catalog, accountBuffs);
+    const objective =
+      boss.mode === 'ArenaPvP'
+        ? (ev.pvpMetrics?.arenaScore ?? 0) * 1000 + ev.practicalTotalBossDamage * 0.01
+        : ev.practicalTotalBossDamage;
+
+    if (objective > bestObjective) {
+      bestObjective = objective;
+      bestSquad = candidateSquad;
+      bestEval = ev;
+    }
+  }
+
+  // Fine-tune among Top 4 owned Pets & Top 3 owned Amulets on winning squad
+  const topPets = ownedPets.slice(0, 4);
+  if (bestSquad && bestEval && topPets.length > 1) {
+    for (const p of topPets) {
+      if (p.id === bestSquad.pet.petId) continue;
+      const testSquad: SquadLoadout = {
+        ...bestSquad,
+        pet: { ...bestSquad.pet, petId: p.id },
+      };
+      const ev = evaluateSquadAgainstBoss(testSquad, boss, catalog, accountBuffs);
+      const obj =
+        boss.mode === 'ArenaPvP'
+          ? (ev.pvpMetrics?.arenaScore ?? 0) * 1000 + ev.practicalTotalBossDamage * 0.01
+          : ev.practicalTotalBossDamage;
+      if (obj > bestObjective) {
+        bestObjective = obj;
+        bestSquad = testSquad;
+        bestEval = ev;
+      }
+    }
+  }
+
+  const topAmulets = ownedAmulets.slice(0, 3);
+  if (bestSquad && bestEval && bestSquad.pet.petId && topAmulets.length > 1) {
+    for (const a of topAmulets) {
+      if (a.id === bestSquad.pet.amulet?.amuletId) continue;
+      const testSquad: SquadLoadout = {
+        ...bestSquad,
+        pet: {
+          ...bestSquad.pet,
+          amulet: { amuletId: a.id, rollGrade: ownedRoster.defaultGearGrade },
+        },
+      };
+      const ev = evaluateSquadAgainstBoss(testSquad, boss, catalog, accountBuffs);
+      const obj =
+        boss.mode === 'ArenaPvP'
+          ? (ev.pvpMetrics?.arenaScore ?? 0) * 1000 + ev.practicalTotalBossDamage * 0.01
+          : ev.practicalTotalBossDamage;
+      if (obj > bestObjective) {
+        bestObjective = obj;
+        bestSquad = testSquad;
+        bestEval = ev;
+      }
+    }
+  }
+
+  const winningSquad = bestSquad!;
+  const winningEval = bestEval!;
+
+  // Build Ukrainian tactical explanation (reasonsUa)
+  const reasonsUa: string[] = [];
+  if (missingElementWarningUa) {
+    reasonsUa.push(missingElementWarningUa);
+  }
+  if (winningEval.activeTeamUps.length > 0) {
+    const bondLabels = winningEval.activeTeamUps
+      .map((b) => `«${b.name}» (+${b.bonusStats.atkPct ?? 0}% ATK)`)
+      .join(', ');
+    reasonsUa.push(`Активовано командну зв’язку Team-Up: ${bondLabels}.`);
+  }
+
+  const frontNames = [winningEval.heroBreakdowns[0], winningEval.heroBreakdowns[1]]
+    .filter((b) => b.heroId !== null)
+    .map((b) => b.displayName)
+    .join(' + ');
+  const backNames = [winningEval.heroBreakdowns[2], winningEval.heroBreakdowns[3]]
+    .filter((b) => b.heroId !== null)
+    .map((b) => b.displayName)
+    .join(' + ');
+
+  if (frontNames) {
+    reasonsUa.push(
+      backNames
+        ? `Тактична розстановка 2×2: передня лінія (${frontNames}) тримає основний удар ворогів, захищаючи беклайн (${backNames}).`
+        : `Передня лінія (${frontNames}) налаштована на максимальну витривалість під тиск боса.`,
+    );
+  }
+
+  if (boss.mode === 'ArenaPvP' && winningEval.pvpMetrics) {
+    reasonsUa.push(
+      `PvP фокус: перший ультимейт за ${winningEval.pvpMetrics.firstUltSec}с, стартовий 10с бурст ${Math.round(winningEval.pvpMetrics.opening10sBurst).toLocaleString('en-US')} та індекс контролю ${winningEval.pvpMetrics.controlScore}/100.`,
+    );
+  } else if (boss.mode === 'WorldBoss' && boss.lootBagMilestones) {
+    reasonsUa.push(
+      `Прогноз на World Boss: команда вибиває ${winningEval.worldBossBagsReached} Loot Bags за ${boss.durationSec}с бою.`,
+    );
+  } else if (boss.requiredCounterElement) {
+    reasonsUa.push(
+      `Усі вибрані бійці мають контр-стихію ${ELEMENT_UA[boss.requiredCounterElement]} (+25% шкоди) та враховують -50% порізку хілу домену.`,
+    );
+  } else {
+    reasonsUa.push(
+      winningEval.survivesFullFight
+        ? `Фронтлайн повністю витримує всі ${boss.durationSec}с бою без втрати DPS.`
+        : `Збірка балансує захисні слоти танка (прогноз життя ${Math.round(winningEval.expectedSurvivalSec)}с із ${boss.durationSec}с) та максимальний рейдовий DPS.`,
+    );
+  }
+
+  // Build 3-step Ukrainian Farm Roadmap (farmNextStepsUa)
+  const farmNextStepsUa: string[] = [];
+
+  const unawakenedHeroSlot = winningSquad.heroes.find((s) => {
+    if (!s.heroId || s.awakened) return false;
+    const h = catalog.heroes.find((x) => x.id === s.heroId);
+    return Boolean(h?.canAwaken);
+  });
+  if (unawakenedHeroSlot?.heroId) {
+    const h = catalog.heroes.find((x) => x.id === unawakenedHeroSlot.heroId)!;
+    farmNextStepsUa.push(
+      `Пробудити ${h.name} → ${h.awakenedName} (Lv.80): ${h.awakeningCostUa ?? '6,000 Awakening Stones з постійних рейдів'}.`,
+    );
+  } else if (winningEval.nearMissTeamUps.length > 0) {
+    const nm = winningEval.nearMissTeamUps[0];
+    const missHero = catalog.heroes.find((h) => h.id === nm.missingHeroIds[0]);
+    if (missHero) {
+      farmNextStepsUa.push(
+        `Додати ${missHero.name} (${missHero.dropSourceUa}), щоб закрити зв’язку «${nm.teamUp.name}» (+${nm.teamUp.bonusStats.atkPct ?? 0}% ATK).`,
+      );
+    }
+  }
+
+  if (boss.notableDropsUa) {
+    farmNextStepsUa.push(
+      `Цільовий фарм цього режиму (${boss.name}): ${boss.notableDropsUa}.`,
+    );
+  }
+
+  const missingGearSlots = winningSquad.heroes.some(
+    (s) => s.heroId !== null && (s.gear[0] === null || s.gear[1] === null),
+  );
+  if (missingGearSlots) {
+    farmNextStepsUa.push(
+      'Добути додаткові копії спорядження в Owl Empress / Arsenal Horror Raid або скрафтити стартові предмети у Коваля, щоб закрити всі 8 слотів екіпіровки.',
+    );
+  } else {
+    farmNextStepsUa.push(
+      'Підняти заточку головної зброї керрі до +8…+10 та перед рейдом активувати страву кухні (Chakra Pork Ramen або Inferno Chili Curry).',
+    );
+  }
+
+  while (farmNextStepsUa.length < 3) {
+    farmNextStepsUa.push(
+      'Фармити World Boss кожні 6 годин для Crest Tokens і крутити вищі тіри Крестів.',
+    );
+  }
+
+  return {
+    squad: winningSquad,
+    evaluation: winningEval,
+    reasonsUa,
+    farmNextStepsUa: farmNextStepsUa.slice(0, 3),
+    ...(missingElementWarningUa ? { missingElementWarningUa } : {}),
+  };
+}

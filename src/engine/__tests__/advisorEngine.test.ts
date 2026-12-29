@@ -178,4 +178,33 @@ describe('advisorEngine', () => {
     expect(topUpgrades.length).toBeGreaterThan(0);
     expect(topUpgrades[0].gainPct).toBeGreaterThan(0);
   });
+
+  it('flags wrong-element heroes in Elemental Rush, Back-Row Tank mispositioning, and critical same-hero duplicate gear', () => {
+    const ifritRush = DEFAULT_CATALOG.bosses.find((b) => b.id === 'elemental-rush-ifrit')!;
+    const rushSquad = cloneSquad(); // Slot 0 Dark, Slot 1 Light, Slot 2 Fire, Slot 3 Water
+    const rushFindings = diagnoseSquadLoadout(rushSquad, ifritRush, DEFAULT_CATALOG);
+    const elemViolations = rushFindings.filter((f) => f.id.startsWith('ineligible-element-'));
+    expect(elemViolations.length).toBe(3);
+    expect(elemViolations[0].severity).toBe('critical');
+
+    // Mispositioned formation: Ranged Support Krampus in Front Slot 0 while Tank Pure-White Devil sits in Back Slot 3
+    const misposSquad = cloneSquad();
+    const tmp = misposSquad.heroes[0];
+    misposSquad.heroes[0] = misposSquad.heroes[3];
+    misposSquad.heroes[3] = tmp;
+    const posFindings = diagnoseSquadLoadout(misposSquad, owlBoss, DEFAULT_CATALOG);
+    expect(posFindings.some((f) => f.id.startsWith('mispositioned-frontline-'))).toBe(true);
+
+    // Same-hero duplicate gear is flagged as critical and never suggests the same gearId as replacement
+    const dupSquad = cloneSquad();
+    dupSquad.heroes[1].gear = [
+      { gearId: 'golden-dragon-cannon', rollGrade: 'S', upgradeLevel: 8 },
+      { gearId: 'golden-dragon-cannon', rollGrade: 'S', upgradeLevel: 8 },
+    ];
+    const dupFindings = diagnoseSquadLoadout(dupSquad, owlBoss, DEFAULT_CATALOG);
+    const dup = dupFindings.find((f) => f.id === 'dup-gear-1')!;
+    expect(dup).toBeDefined();
+    expect(dup.severity).toBe('critical');
+    expect(dup.replacements.every((r) => r.entityId !== 'golden-dragon-cannon')).toBe(true);
+  });
 });

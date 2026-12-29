@@ -1,4 +1,5 @@
 import type {
+  AccountBuffs,
   AcquisitionCategory,
   BossDef,
   GameCatalog,
@@ -181,9 +182,10 @@ export function rankCandidatesForSlot(
     upgradeLevel?: number;
     includeTradingOnly?: boolean;
   },
+  accountBuffs?: AccountBuffs,
 ): RankedCandidate[] {
   const includeTradingOnly = previewOptions?.includeTradingOnly ?? true;
-  const baseEval = evaluateSquadAgainstBoss(squad, boss, catalog);
+  const baseEval = evaluateSquadAgainstBoss(squad, boss, catalog, accountBuffs);
   const results: RankedCandidate[] = [];
 
   if (target.kind === 'gear') {
@@ -211,7 +213,7 @@ export function rankCandidatesForSlot(
             upgradeLevel,
           };
 
-      const nextEval = evaluateSquadAgainstBoss(nextSquad, boss, catalog);
+      const nextEval = evaluateSquadAgainstBoss(nextSquad, boss, catalog, accountBuffs);
       results.push({
         entityId: g.id,
         name: g.name,
@@ -239,7 +241,7 @@ export function rankCandidatesForSlot(
       const isCurrent = currentId === c.id;
       const nextSquad = cloneSquad(squad);
       nextSquad.heroes[target.heroIndex].crestId = c.id;
-      const nextEval = evaluateSquadAgainstBoss(nextSquad, boss, catalog);
+      const nextEval = evaluateSquadAgainstBoss(nextSquad, boss, catalog, accountBuffs);
       results.push({
         entityId: c.id,
         name: c.name,
@@ -268,7 +270,7 @@ export function rankCandidatesForSlot(
       }
       const nextSquad = cloneSquad(squad);
       nextSquad.pet.petId = p.id;
-      const nextEval = evaluateSquadAgainstBoss(nextSquad, boss, catalog);
+      const nextEval = evaluateSquadAgainstBoss(nextSquad, boss, catalog, accountBuffs);
       results.push({
         entityId: p.id,
         name: p.name,
@@ -305,7 +307,7 @@ export function rankCandidatesForSlot(
               amuletId: a.id,
               rollGrade: previewOptions?.rollGrade ?? squad.pet.amulet?.rollGrade ?? 'A',
             };
-      const nextEval = evaluateSquadAgainstBoss(nextSquad, boss, catalog);
+      const nextEval = evaluateSquadAgainstBoss(nextSquad, boss, catalog, accountBuffs);
       results.push({
         entityId: a.id,
         name: a.name,
@@ -342,10 +344,12 @@ function pickTopReplacements(
   ranked: RankedCandidate[],
   preferSurvival = false,
   targetKind: SlotTarget['kind'] = 'gear',
+  excludeEntityId?: string | null,
 ): ReplacementOption[] {
   const positives = ranked.filter(
     (r) =>
       !r.isCurrent &&
+      r.entityId !== excludeEntityId &&
       (preferSurvival
         ? r.practicalDamageDeltaPct > 0.5 || r.ehpDeltaPct > 5
         : r.practicalDamageDeltaPct > 0.5),
@@ -448,9 +452,39 @@ export function diagnoseSquadLoadout(
   squad: SquadLoadout,
   boss: BossDef,
   catalog: GameCatalog,
+  accountBuffs?: AccountBuffs,
 ): DiagnosticFinding[] {
-  const baseEval = evaluateSquadAgainstBoss(squad, boss, catalog);
+  const baseEval = evaluateSquadAgainstBoss(squad, boss, catalog, accountBuffs);
   const findings: DiagnosticFinding[] = [];
+
+  // Check Front-2 / Back-2 formation mispositioning (Tank sitting in Back Row while fragile Ranged unit is in Front Row)
+  const frontRowNonTankRanged = [0, 1].find((idx) => {
+    const hid = squad.heroes[idx]?.heroId;
+    if (!hid) return false;
+    const h = catalog.heroes.find((x) => x.id === hid);
+    return Boolean(h && h.role !== 'Tank' && h.attackType === 'Ranged');
+  });
+
+  for (const backIdx of [2, 3] as const) {
+    const backHid = squad.heroes[backIdx]?.heroId;
+    if (!backHid) continue;
+    const backHero = catalog.heroes.find((x) => x.id === backHid);
+    if (backHero?.role === 'Tank' && frontRowNonTankRanged !== undefined) {
+      const frontHeroName = baseEval.heroBreakdowns[frontRowNonTankRanged].displayName;
+      const backTankName = baseEval.heroBreakdowns[backIdx].displayName;
+      findings.push({
+        id: `mispositioned-frontline-${backIdx}`,
+        severity: 'warning',
+        slotTarget: { kind: 'crest', heroIndex: backIdx },
+        heroNameUa: backTankName,
+        currentItemName: `Слот ${backIdx + 1} (Задня лінія)`,
+        titleUa: `${backTankName}: танк стоїть у задній лінії, поки ${frontHeroName} приймає удар спереду`,
+        reasonUa:
+          'Вороги завжди атакують Передні Слоти 1–2 першими! Переставте танка у Слот 1 або 2, щоб захистити крихких героїв дальнього бою.',
+        replacements: [],
+      });
+    }
+  }
 
   for (let hIdx = 0; hIdx < 4; hIdx++) {
     const slot = squad.heroes[hIdx];
@@ -459,19 +493,42 @@ export function diagnoseSquadLoadout(
     if (!heroDef) continue;
 
     const heroNameUa = baseEval.heroBreakdowns[hIdx].displayName;
+
+    if (boss.requiredCounterElement && heroDef.element !== boss.requiredCounterElement) {
+      findings.push({
+        id: `ineligible-element-${hIdx}`,
+        severity: 'critical',
+        slotTarget: { kind: 'crest', heroIndex: hIdx },
+        heroNameUa,
+        currentItemName: `Стихія ${heroDef.element}`,
+        titleUa: `${heroNameUa}: недопустима стихія (${heroDef.element}) для Elemental Rush`,
+        reasonUa: `Домен «${boss.nameUa}» пускає ТІЛЬКИ героїв стихії ${boss.requiredCounterElement} — цей слот дає 0 урону й блокує вхід у бій.`,
+        replacements: [],
+      });
+      continue;
+    }
+
     const isFrontline = baseEval.frontlineSlotIndex === hIdx;
     const frontlineDying = isFrontline && !baseEval.survivesFullFight;
 
     for (const gIdx of [0, 1] as const) {
       const eq = slot.gear[gIdx];
+      const otherGearId = slot.gear[gIdx === 0 ? 1 : 0]?.gearId ?? null;
       const slotTarget: SlotTarget = { kind: 'gear', heroIndex: hIdx, gearIndex: gIdx };
-      const ranked = rankCandidatesForSlot(squad, boss, catalog, slotTarget, {
-        rollGrade: eq?.rollGrade ?? 'A',
-        upgradeLevel: eq?.upgradeLevel ?? 6,
-      });
+      const ranked = rankCandidatesForSlot(
+        squad,
+        boss,
+        catalog,
+        slotTarget,
+        {
+          rollGrade: eq?.rollGrade ?? 'A',
+          upgradeLevel: eq?.upgradeLevel ?? 6,
+        },
+        accountBuffs,
+      );
 
       if (!eq) {
-        const reps = pickTopReplacements(ranked, frontlineDying, 'gear');
+        const reps = pickTopReplacements(ranked, frontlineDying, 'gear', otherGearId);
         if (reps.length > 0) {
           findings.push({
             id: `empty-gear-${hIdx}-${gIdx}`,
@@ -491,23 +548,23 @@ export function diagnoseSquadLoadout(
       if (!gearDef) continue;
 
       if (gIdx === 1 && slot.gear[0]?.gearId === eq.gearId) {
-        const reps = pickTopReplacements(ranked, frontlineDying, 'gear');
+        const reps = pickTopReplacements(ranked, frontlineDying, 'gear', eq.gearId);
         findings.push({
           id: `dup-gear-${hIdx}`,
-          severity: 'warning',
+          severity: 'critical',
           slotTarget,
           heroNameUa,
           currentItemName: gearDef.name,
-          titleUa: `${heroNameUa}: два однакові предмети (${gearDef.name})`,
+          titleUa: `${heroNameUa}: заборонений дублікат предмета (${gearDef.name})`,
           reasonUa:
-            'Унікальна пасивка та активна здібність одного й того ж предмета не стакаються двічі на одному герої — другий слот працює лише як «голі стати».',
+            'З оновлення 3.2 гра забороняє одягати дві копії одного предмета на одного героя, а унікальна пасивка й активка не дублюються.',
           replacements: reps,
         });
         continue;
       }
 
       if (frontlineDying) {
-        const reps = pickTopReplacements(ranked, true, 'gear');
+        const reps = pickTopReplacements(ranked, true, 'gear', otherGearId);
         const meaningfulSurvivalUpgrade = reps.some(
           (r) => r.impactDeltaPct > 3 || r.ehpDeltaPct > 12,
         );
@@ -531,7 +588,7 @@ export function diagnoseSquadLoadout(
         const uptime =
           statusType === 'Burn' ? baseEval.statusUptimes.burn : baseEval.statusUptimes.bleed;
         if (uptime < 0.25) {
-          const reps = pickTopReplacements(ranked, false, 'gear');
+          const reps = pickTopReplacements(ranked, false, 'gear', otherGearId);
           const statusLabel = statusType === 'Burn' ? 'Burn (підпал)' : 'Bleed (кровотеча)';
           findings.push({
             id: `dead-cond-${hIdx}-${gIdx}`,
@@ -548,7 +605,7 @@ export function diagnoseSquadLoadout(
       }
 
       if (!gearDef.recommendedRoles.includes(heroDef.role)) {
-        const reps = pickTopReplacements(ranked, frontlineDying, 'gear');
+        const reps = pickTopReplacements(ranked, frontlineDying, 'gear', otherGearId);
         if (reps.length > 0) {
           findings.push({
             id: `role-mismatch-${hIdx}-${gIdx}`,
@@ -564,8 +621,8 @@ export function diagnoseSquadLoadout(
         }
       }
 
-      if (gearDef.tier === 'C') {
-        const reps = pickTopReplacements(ranked, frontlineDying, 'gear');
+      if (gearDef.tier === 'C' || gearDef.tier === 'D') {
+        const reps = pickTopReplacements(ranked, frontlineDying, 'gear', otherGearId);
         if (reps.length > 0) {
           findings.push({
             id: `outgrown-gear-${hIdx}-${gIdx}`,
@@ -671,8 +728,9 @@ export function getTopSquadUpgrades(
   squad: SquadLoadout,
   boss: BossDef,
   catalog: GameCatalog,
+  accountBuffs?: AccountBuffs,
 ): SquadUpgradeTip[] {
-  const baseEval = evaluateSquadAgainstBoss(squad, boss, catalog);
+  const baseEval = evaluateSquadAgainstBoss(squad, boss, catalog, accountBuffs);
   if (baseEval.practicalTotalBossDamage <= 0) return [];
 
   const tips: SquadUpgradeTip[] = [];
