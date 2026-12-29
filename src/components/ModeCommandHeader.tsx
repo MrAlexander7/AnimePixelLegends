@@ -38,6 +38,7 @@ interface ModeCommandHeaderProps {
   onUpdateOverrides: (patch: Partial<BossConfigOverrides>) => void;
   onToggleBossImmunity: (imm: BossImmunity) => void;
   onUpdateAccountBuffs: (patch: Partial<AccountBuffs>) => void;
+  onAutoBuildMonoTeam: () => void;
 }
 
 const MODE_ORDER: ContentMode[] = [
@@ -69,6 +70,7 @@ export function ModeCommandHeader({
   onUpdateOverrides,
   onToggleBossImmunity,
   onUpdateAccountBuffs,
+  onAutoBuildMonoTeam,
 }: ModeCommandHeaderProps) {
   const activeMode = activeBoss.mode;
   const modeBosses = bosses.filter((b) => b.mode === activeMode);
@@ -252,9 +254,18 @@ export function ModeCommandHeader({
             </span>
           </div>
           {evaluation.ineligibleSlotIndices.length > 0 && (
-            <span className="rounded-lg bg-[#FB7185]/20 px-2.5 py-1 font-semibold text-[#FDA4AF]">
-              Заблоковано слотів не тієї стихії: {evaluation.ineligibleSlotIndices.length}
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="rounded-lg bg-[#FB7185]/20 px-2.5 py-1 font-semibold text-[#FDA4AF]">
+                Заблоковано слотів не тієї стихії: {evaluation.ineligibleSlotIndices.length}
+              </span>
+              <button
+                type="button"
+                onClick={onAutoBuildMonoTeam}
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-[#F59E0B] px-3.5 text-xs font-bold text-[#0B101B] transition-colors hover:bg-[#FBBF24]"
+              >
+                <span>Зібрати дозволену моно-команду</span>
+              </button>
+            </div>
           )}
         </div>
       )}

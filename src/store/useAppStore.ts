@@ -1280,9 +1280,41 @@ export function useAppStore() {
             parsed.bossOverrides ?? prev.bossOverrides,
             mergedCat,
           );
+          let mergedPrevRoster = prev.ownedRoster;
+          if (!parsed.ownedRoster) {
+            const nextHeroes = { ...prev.ownedRoster.heroes };
+            const nextGearCopies = { ...prev.ownedRoster.gearCopies };
+            const nextPets = { ...prev.ownedRoster.ownedPets };
+            const nextAmulets = { ...prev.ownedRoster.ownedAmulets };
+            for (const s of [squad, ...savedPresets]) {
+              for (const slot of s.heroes) {
+                if (slot.heroId) {
+                  nextHeroes[slot.heroId] = {
+                    owned: true,
+                    awakened: Boolean(nextHeroes[slot.heroId]?.awakened || slot.awakened),
+                  };
+                }
+                for (const g of slot.gear) {
+                  if (g?.gearId) {
+                    nextGearCopies[g.gearId] = Math.max(1, nextGearCopies[g.gearId] ?? 0);
+                  }
+                }
+              }
+              if (s.pet.petId) nextPets[s.pet.petId] = true;
+              if (s.pet.amulet?.amuletId) nextAmulets[s.pet.amulet.amuletId] = true;
+            }
+            mergedPrevRoster = {
+              ...prev.ownedRoster,
+              heroes: nextHeroes,
+              gearCopies: nextGearCopies,
+              ownedPets: nextPets,
+              ownedAmulets: nextAmulets,
+            };
+          }
+
           const ownedRoster = parsed.ownedRoster
             ? sanitizeOwnedRoster(parsed.ownedRoster, squad, savedPresets, mergedCat)
-            : sanitizeOwnedRoster(prev.ownedRoster, squad, savedPresets, mergedCat);
+            : sanitizeOwnedRoster(mergedPrevRoster, squad, savedPresets, mergedCat);
           const accountBuffs = parsed.accountBuffs
             ? sanitizeAccountBuffs(parsed.accountBuffs, mergedCat)
             : prev.accountBuffs;

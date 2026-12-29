@@ -642,7 +642,14 @@ export function diagnoseSquadLoadout(
     // Crest checks
     const crestTarget: SlotTarget = { kind: 'crest', heroIndex: hIdx };
     const crestDef = slot.crestId ? catalog.crests.find((c) => c.id === slot.crestId) : null;
-    const rankedCrests = rankCandidatesForSlot(squad, boss, catalog, crestTarget);
+    const rankedCrests = rankCandidatesForSlot(
+      squad,
+      boss,
+      catalog,
+      crestTarget,
+      undefined,
+      accountBuffs,
+    );
 
     if (frontlineDying) {
       const reps = pickTopReplacements(rankedCrests, true, 'crest');
@@ -690,7 +697,14 @@ export function diagnoseSquadLoadout(
   }
 
   if (!squad.pet.petId) {
-    const rankedPets = rankCandidatesForSlot(squad, boss, catalog, { kind: 'pet' });
+    const rankedPets = rankCandidatesForSlot(
+      squad,
+      boss,
+      catalog,
+      { kind: 'pet' },
+      undefined,
+      accountBuffs,
+    );
     const reps = pickTopReplacements(rankedPets, !baseEval.survivesFullFight, 'pet');
     if (reps.length > 0) {
       findings.push({
@@ -704,7 +718,14 @@ export function diagnoseSquadLoadout(
       });
     }
   } else if (!squad.pet.amulet) {
-    const rankedAmulets = rankCandidatesForSlot(squad, boss, catalog, { kind: 'petAmulet' });
+    const rankedAmulets = rankCandidatesForSlot(
+      squad,
+      boss,
+      catalog,
+      { kind: 'petAmulet' },
+      undefined,
+      accountBuffs,
+    );
     const reps = pickTopReplacements(rankedAmulets, !baseEval.survivesFullFight, 'petAmulet');
     if (reps.length > 0) {
       findings.push({
@@ -749,7 +770,7 @@ export function getTopSquadUpgrades(
 
       const nextSquad = cloneSquad(squad);
       nextSquad.heroes[hIdx].gear[gIdx] = { ...eq, upgradeLevel: 10 };
-      const nextEval = evaluateSquadAgainstBoss(nextSquad, boss, catalog);
+      const nextEval = evaluateSquadAgainstBoss(nextSquad, boss, catalog, accountBuffs);
       const gainPct = pctDelta(
         nextEval.practicalTotalBossDamage,
         baseEval.practicalTotalBossDamage,
@@ -769,7 +790,7 @@ export function getTopSquadUpgrades(
     if (hDef?.canAwaken && !slot.awakened) {
       const nextSquad = cloneSquad(squad);
       nextSquad.heroes[hIdx] = { ...slot, awakened: true, level: 80 };
-      const nextEval = evaluateSquadAgainstBoss(nextSquad, boss, catalog);
+      const nextEval = evaluateSquadAgainstBoss(nextSquad, boss, catalog, accountBuffs);
       const gainPct = pctDelta(
         nextEval.practicalTotalBossDamage,
         baseEval.practicalTotalBossDamage,
@@ -787,9 +808,14 @@ export function getTopSquadUpgrades(
 
   // 3. Pet Amulet upgrade check
   if (squad.pet.petId) {
-    const rankedAmulets = rankCandidatesForSlot(squad, boss, catalog, {
-      kind: 'petAmulet',
-    });
+    const rankedAmulets = rankCandidatesForSlot(
+      squad,
+      boss,
+      catalog,
+      { kind: 'petAmulet' },
+      undefined,
+      accountBuffs,
+    );
     const bestAm = rankedAmulets.find(
       (a) => !a.isCurrent && a.practicalDamageDeltaPct >= 1.5,
     );

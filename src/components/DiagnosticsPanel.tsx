@@ -120,13 +120,16 @@ export function DiagnosticsPanel({
                   <span className={`text-xs font-semibold ${badgeColor}`}>
                     {badgeText}
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => onOpenSlotPicker(f.slotTarget)}
-                    className="text-xs font-medium text-[#9FB0C7] underline-offset-2 hover:text-[#F1F5F9] hover:underline"
-                  >
-                    Усі варіанти для слота
-                  </button>
+                  {!f.id.startsWith('mispositioned-frontline-') &&
+                    !f.id.startsWith('ineligible-element-') && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenSlotPicker(f.slotTarget)}
+                        className="text-xs font-medium text-[#9FB0C7] underline-offset-2 hover:text-[#F1F5F9] hover:underline"
+                      >
+                        Усі варіанти для слота
+                      </button>
+                    )}
                 </div>
                 <div className="mt-1 text-sm font-semibold text-[#F1F5F9]">
                   {f.titleUa}

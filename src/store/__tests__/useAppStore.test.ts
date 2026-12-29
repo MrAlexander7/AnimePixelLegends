@@ -296,4 +296,54 @@ describe('useAppStore & sanitizeSquadAgainstCatalog', () => {
       ['bamboo-demon-girl', 'checkered-swordsman', 'hairpin-healer', 'shield-guardian'].sort(),
     );
   });
+
+  it('seeds ownedRoster from imported legacy v1 JSON payloads lacking ownedRoster', () => {
+    const { result } = renderHook(() => useAppStore());
+    act(() => {
+      result.current.bulkSetOwnedHeroes('none');
+    });
+    expect(result.current.ownedRoster.heroes['final-moon-fang']?.owned).toBeFalsy();
+
+    const v1ExportJson = JSON.stringify({
+      version: 1,
+      squad: {
+        id: 'imported-v1',
+        name: 'Imported v1',
+        heroes: [
+          {
+            heroId: 'final-moon-fang',
+            level: 60,
+            awakened: false,
+            limitBreak: 0,
+            gear: [{ gearId: 'golden-dragon-cannon', rollGrade: 'S', upgradeLevel: 10 }, null],
+            crestId: 'void-monarch',
+          },
+          { heroId: null, level: 60, awakened: false, limitBreak: 0, gear: [null, null], crestId: null },
+          { heroId: null, level: 60, awakened: false, limitBreak: 0, gear: [null, null], crestId: null },
+          { heroId: null, level: 60, awakened: false, limitBreak: 0, gear: [null, null], crestId: null },
+        ],
+        pet: {
+          petId: 'wish-dragon',
+          rollPercent: 120,
+          stars: 4,
+          shiny: true,
+          amulet: { amuletId: 'dark-krampus-amulet', rollGrade: 'S' },
+        },
+      },
+      savedPresets: [],
+      activeBossId: 'owl-empress-raid',
+      bossOverrides: { difficultyTier: 'Abyss' },
+      customEntities: { heroes: [], gear: [], crests: [], pets: [], petAmulets: [] },
+    });
+
+    act(() => {
+      const res = result.current.importStateJson(v1ExportJson);
+      expect(res.ok).toBe(true);
+    });
+
+    expect(result.current.ownedRoster.heroes['final-moon-fang']?.owned).toBe(true);
+    expect(result.current.ownedRoster.gearCopies['golden-dragon-cannon']).toBeGreaterThanOrEqual(1);
+    expect(result.current.ownedRoster.ownedPets['wish-dragon']).toBe(true);
+    expect(result.current.ownedRoster.ownedAmulets['dark-krampus-amulet']).toBe(true);
+  });
 });

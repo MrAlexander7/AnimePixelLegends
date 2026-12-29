@@ -70,6 +70,23 @@ describe('DEFAULT_CATALOG v2.0 integrity (108+ Heroes, 26 Team-Ups, 115+ Gear, A
         expect(heroIds.has(hid)).toBe(true);
       }
     }
+
+    // All 5 Elemental Rush domains must have a dedicated mono-element blueprint (incl. Dark vs Adam)
+    for (const rushBossId of [
+      'elemental-rush-ifrit',
+      'elemental-rush-puck',
+      'elemental-rush-guanyin',
+      'elemental-rush-adam',
+      'elemental-rush-statue-of-god',
+    ]) {
+      const rushBoss = DEFAULT_CATALOG.bosses.find((b) => b.id === rushBossId)!;
+      const rushBp = DEFAULT_CATALOG.blueprints.find((bp) => bp.bossId === rushBossId);
+      expect(rushBp).toBeDefined();
+      for (const hid of rushBp!.heroIds) {
+        const h = DEFAULT_CATALOG.heroes.find((x) => x.id === hid)!;
+        expect(h.element).toBe(rushBoss.requiredCounterElement);
+      }
+    }
   });
 
   it('covers all PvE modes (Raids, 5 Elemental Rush bosses with 0.5x heal & counter-element, World Boss bags, Guild Boss, Story, Infinite) and ArenaPvP', () => {

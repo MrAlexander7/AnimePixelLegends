@@ -207,4 +207,39 @@ describe('advisorEngine', () => {
     expect(dup.severity).toBe('critical');
     expect(dup.replacements.every((r) => r.entityId !== 'golden-dragon-cannon')).toBe(true);
   });
+
+  it('preserves active accountBuffs across getTopSquadUpgrades and diagnoseSquadLoadout comparisons', () => {
+    const squad = cloneSquad();
+    // Max out other gear to +10 so only hero[1] weapon (+1 -> +10) and hero[2] DPS awakening compete for top-3 tips
+    for (const h of squad.heroes) {
+      for (const g of h.gear) {
+        if (g) g.upgradeLevel = 10;
+      }
+    }
+    squad.heroes[1].gear[0] = {
+      gearId: 'golden-dragon-cannon',
+      rollGrade: 'S',
+      upgradeLevel: 1,
+    };
+    squad.heroes[2] = {
+      heroId: 'anti-magic-swordsman',
+      level: 60,
+      awakened: false,
+      limitBreak: 1,
+      gear: [
+        { gearId: 'hellfire-fang', rollGrade: 'A', upgradeLevel: 10 },
+        { gearId: 'staff-of-seven-jewels', rollGrade: 'A', upgradeLevel: 10 },
+      ],
+      crestId: 'drums-of-liberation',
+    };
+
+    const maxBuffs = {
+      kitchenFoodId: 'pirate-king-meat-feast',
+      guildSkillTier: 'Max' as const,
+    };
+
+    const tipsWithBuffs = getTopSquadUpgrades(squad, owlBoss, DEFAULT_CATALOG, maxBuffs);
+    expect(tipsWithBuffs.some((t) => t.id === 'enhance-1-0' && t.gainPct > 2)).toBe(true);
+    expect(tipsWithBuffs.some((t) => t.id === 'awaken-2' && t.gainPct > 2)).toBe(true);
+  });
 });

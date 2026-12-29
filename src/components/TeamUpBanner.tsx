@@ -1,10 +1,12 @@
 import { Link2, UserPlus } from 'lucide-react';
 import type { SquadEvaluation } from '../engine/combatEngine';
-import type { GameCatalog, SquadLoadout } from '../types/game';
+import type { BossDef, GameCatalog, OwnedRoster, SquadLoadout } from '../types/game';
 import { summarizeStatBlockUa } from './uiHelpers';
 
 interface TeamUpBannerProps {
   squad: SquadLoadout;
+  activeBoss: BossDef;
+  ownedRoster: OwnedRoster;
   evaluation: SquadEvaluation;
   catalog: GameCatalog;
   onCompleteBondHero: (slotIndex: number, heroId: string) => void;
@@ -12,11 +14,21 @@ interface TeamUpBannerProps {
 
 export function TeamUpBanner({
   squad,
+  activeBoss,
+  ownedRoster,
   evaluation,
   catalog,
   onCompleteBondHero,
 }: TeamUpBannerProps) {
   const { activeTeamUps, nearMissTeamUps } = evaluation;
+
+  const eligibleNearMisses = nearMissTeamUps.filter((nm) => {
+    if (!activeBoss.requiredCounterElement) return true;
+    return nm.teamUp.heroIds.every((hid) => {
+      const h = catalog.heroes.find((x) => x.id === hid);
+      return h?.element === activeBoss.requiredCounterElement;
+    });
+  });
 
   const pickTargetSlotForPartner = (missingHeroId: string, bondHeroIds: string[]): number => {
     const emptyIdx = squad.heroes.findIndex((h) => h.heroId === null);
@@ -24,10 +36,19 @@ export function TeamUpBanner({
 
     const partnerDef = catalog.heroes.find((h) => h.id === missingHeroId);
     const bondSet = new Set(bondHeroIds);
-    // Prefer replacing a slot whose hero is not part of this bond and not part of an already active bond
-    for (const idx of partnerDef?.role === 'Tank' ? [0, 1, 2, 3] : [3, 2, 1, 0]) {
+    const slotOrder = partnerDef?.role === 'Tank' ? [0, 1, 2, 3] : [3, 2, 1, 0];
+
+    // Pass 1: replace a slot that is neither part of this bond nor part of another active bond
+    for (const idx of slotOrder) {
       const hid = squad.heroes[idx]?.heroId;
       if (hid && !bondSet.has(hid) && !evaluation.perHeroTeamUp[hid]) {
+        return idx;
+      }
+    }
+    // Pass 2: replace any slot not belonging to this bond so we never overwrite the bond's own partner
+    for (const idx of slotOrder) {
+      const hid = squad.heroes[idx]?.heroId;
+      if (!hid || !bondSet.has(hid)) {
         return idx;
       }
     }
@@ -70,13 +91,14 @@ export function TeamUpBanner({
         </div>
 
         {/* 1-Click Near-Miss Bond Completion Pills */}
-        {nearMissTeamUps.length > 0 && (
+        {eligibleNearMisses.length > 0 && (
           <div className="flex flex-wrap items-center gap-2">
-            {nearMissTeamUps.slice(0, 2).map((nm) => {
+            {eligibleNearMisses.slice(0, 2).map((nm) => {
               const missingId = nm.missingHeroIds[0];
               const missingHero = catalog.heroes.find((h) => h.id === missingId);
               if (!missingHero) return null;
               const targetSlot = pickTargetSlotForPartner(missingId, nm.teamUp.heroIds);
+              const isOwned = Boolean(ownedRoster.heroes[missingId]?.owned);
 
               return (
                 <button
@@ -90,6 +112,11 @@ export function TeamUpBanner({
                     Додати {missingHero.name} → «{nm.teamUp.name}» (+
                     {nm.teamUp.bonusStats.atkPct ?? 0}% ATK)
                   </span>
+                  {isOwned && (
+                    <span className="rounded bg-[#34D399]/20 px-1.5 py-0.5 text-[10px] font-semibold text-[#6EE7B7]">
+                      Є в боксі
+                    </span>
+                  )}
                 </button>
               );
             })}

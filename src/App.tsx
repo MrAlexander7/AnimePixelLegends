@@ -186,10 +186,13 @@ export default function App() {
               onUpdateOverrides={store.updateBossOverrides}
               onToggleBossImmunity={store.toggleBossImmunity}
               onUpdateAccountBuffs={store.updateAccountBuffs}
+              onAutoBuildMonoTeam={() => store.runAutoBuildTeam()}
             />
 
             <TeamUpBanner
               squad={store.squad}
+              activeBoss={store.activeBoss}
+              ownedRoster={store.ownedRoster}
               evaluation={evaluation}
               catalog={store.effectiveCatalog}
               onCompleteBondHero={(slotIdx, heroId) =>

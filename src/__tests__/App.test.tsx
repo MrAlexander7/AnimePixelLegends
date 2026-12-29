@@ -25,9 +25,18 @@ describe('App v2.0 — Tactical Command Deck, My Roster Auto-Builder, Blueprints
     fireEvent.change(slot4Select, { target: { value: 'sorcerer-king' } });
     expect(screen.getAllByText(/Supreme Being and Overseer/i).length).toBeGreaterThan(0);
 
-    // Switch mode tab to Elemental Rush -> flags non-Water heroes against Ifrit
+    // Switch mode tab to Elemental Rush -> flags non-Water heroes against Ifrit, hides off-element bond hints, and offers 1-click mono-team recovery
     fireEvent.click(screen.getByRole('button', { name: /Elemental Rush/i }));
     expect(screen.getAllByText(/Іфріт/i).length).toBeGreaterThan(0);
+    // In Water-only Ifrit domain, off-element Dark near-miss suggestion must not appear, and ineligible element cards must not show misleading Crest slot link
+    expect(screen.queryByRole('button', { name: /Додати Sorcerer King/i })).not.toBeInTheDocument();
+    const monoRecoverBtn = screen.getByRole('button', {
+      name: /Зібрати дозволену моно-команду/i,
+    });
+    fireEvent.click(monoRecoverBtn);
+    expect(
+      screen.queryByText(/Заблоковано слотів не тієї стихії/i),
+    ).not.toBeInTheDocument();
 
     // Switch mode tab to Ranked Arena PvP -> displays PvP Arena Score & First Ult KPI
     fireEvent.click(screen.getByRole('button', { name: /Arena PvP/i }));

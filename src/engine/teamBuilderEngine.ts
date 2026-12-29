@@ -549,17 +549,16 @@ export function autoBuildBestTeam(
     const byScore = [...eligibleHeroes].sort(
       (a, b) => (indivScores.get(b.id) ?? 0) - (indivScores.get(a.id) ?? 0),
     );
-    const topDps = byScore.filter((h) => h.role === 'DPS').slice(0, 6);
-    const topTanks = byScore.filter((h) => h.role === 'Tank').slice(0, 3);
-    const topSupports = byScore.filter((h) => h.role === 'Support').slice(0, 3);
+    const topDps = byScore.filter((h) => h.role === 'DPS').slice(0, 5);
+    const topTanks = byScore.filter((h) => h.role === 'Tank').slice(0, 2);
+    const topSupports = byScore.filter((h) => h.role === 'Support').slice(0, 2);
 
     const coreMap = new Map<string, HeroDef>();
     for (const h of [...topDps, ...topTanks, ...topSupports]) {
       coreMap.set(h.id, h);
     }
-    // Ensure at least up to 11 heroes from byScore if roles are skewed
     for (const h of byScore) {
-      if (coreMap.size >= 11) break;
+      if (coreMap.size >= 9) break;
       coreMap.set(h.id, h);
     }
     const coreList = Array.from(coreMap.values());
@@ -596,9 +595,9 @@ export function autoBuildBestTeam(
     );
 
     const complementPool = [
-      ...topTanks.slice(0, 2),
-      ...topSupports.slice(0, 2),
-      ...topDps.slice(0, 3),
+      ...topTanks.slice(0, 1),
+      ...topSupports.slice(0, 1),
+      ...topDps.slice(0, 2),
     ];
 
     for (const bond of completeOwnedBonds) {
@@ -628,22 +627,22 @@ export function autoBuildBestTeam(
   const sortByTierDesc = (a: GearDef, b: GearDef) =>
     (TIER_WEIGHT[b.tier] ?? 1) - (TIER_WEIGHT[a.tier] ?? 1);
   const trimmedGearPool: GearDef[] =
-    ownedGearRaw.length <= 24
+    ownedGearRaw.length <= 18
       ? ownedGearRaw
       : [
-          ...ownedGearRaw.filter((g) => g.role === 'DPS').sort(sortByTierDesc).slice(0, 10),
-          ...ownedGearRaw.filter((g) => g.role === 'Tank').sort(sortByTierDesc).slice(0, 7),
-          ...ownedGearRaw.filter((g) => g.role === 'Support').sort(sortByTierDesc).slice(0, 7),
+          ...ownedGearRaw.filter((g) => g.role === 'DPS').sort(sortByTierDesc).slice(0, 8),
+          ...ownedGearRaw.filter((g) => g.role === 'Tank').sort(sortByTierDesc).slice(0, 5),
+          ...ownedGearRaw.filter((g) => g.role === 'Support').sort(sortByTierDesc).slice(0, 5),
         ];
 
-  // Stage 1: Schwartzian transform O(N) scoring -> keep Top 5 finalists
+  // Stage 1: Schwartzian transform O(N) scoring -> keep Top 4 finalists
   const finalists = candidateTuples
     .map((tuple) => ({
       tuple,
       score: fastAnalyticalTupleScore(tuple, indivScores, teamUps, boss),
     }))
     .sort((a, b) => b.score - a.score)
-    .slice(0, 5)
+    .slice(0, 4)
     .map((x) => x.tuple);
 
   // Stage 2: Build full equipped squads and evaluate exact combat engine performance
@@ -676,8 +675,8 @@ export function autoBuildBestTeam(
     }
   }
 
-  // Fine-tune among Top 4 owned Pets & Top 3 owned Amulets on winning squad
-  const topPets = ownedPets.slice(0, 4);
+  // Fine-tune among Top 3 owned Pets & Top 2 owned Amulets on winning squad
+  const topPets = ownedPets.slice(0, 3);
   if (bestSquad && bestEval && topPets.length > 1) {
     for (const p of topPets) {
       if (p.id === bestSquad.pet.petId) continue;
@@ -698,7 +697,7 @@ export function autoBuildBestTeam(
     }
   }
 
-  const topAmulets = ownedAmulets.slice(0, 3);
+  const topAmulets = ownedAmulets.slice(0, 2);
   if (bestSquad && bestEval && bestSquad.pet.petId && topAmulets.length > 1) {
     for (const a of topAmulets) {
       if (a.id === bestSquad.pet.amulet?.amuletId) continue;
