@@ -60,10 +60,14 @@ export interface SquadEvaluation {
   practicalTotalBossDamage: number;
   frontlineSlotIndex: number | null;
   frontlineEhp: number;
+  mitigatedBossDpsOnFront: number;
+  frontlineSafetyMult: number;
   expectedSurvivalSec: number;
   frontRowSurvivalSec: [number, number];
   survivesFullFight: boolean;
   practicalDamageFactor: number;
+  estimatedKillTimeSec: number | null;
+  canKillBeforeTimeout: boolean;
   ineligibleSlotIndices: number[];
   activeTeamUps: TeamUpDef[];
   perHeroTeamUp: Record<string, TeamUpDef>;
@@ -422,10 +426,14 @@ export function evaluateSquadAgainstBoss(
       practicalTotalBossDamage: 0,
       frontlineSlotIndex: null,
       frontlineEhp: 0,
+      mitigatedBossDpsOnFront: 0,
+      frontlineSafetyMult: 0,
       expectedSurvivalSec: 0,
       frontRowSurvivalSec: [0, 0],
       survivesFullFight: false,
       practicalDamageFactor: 0,
+      estimatedKillTimeSec: null,
+      canKillBeforeTimeout: false,
       ineligibleSlotIndices,
       activeTeamUps: [],
       perHeroTeamUp: {},
@@ -703,16 +711,21 @@ export function evaluateSquadAgainstBoss(
   const weakenMult = Math.max(0.75, 1 - waveStartBossWeakenPct / 100);
   const effectiveBossPressure = boss.dpsPressure * enragePressureMult * weakenMult;
 
-  const calcSlotRawSurvival = (meta: TankCandidateMeta, pressureShare: number): number => {
+  const calcSlotMitigatedDps = (meta: TankCandidateMeta, pressureShare: number): number => {
     const incomingElemMult = getIncomingElementPenalty(meta.heroDef.element, boss.element);
-    const mitigatedDps =
+    return (
       effectiveBossPressure *
       pressureShare *
       incomingElemMult *
       (1 - controlUptime * 0.65) *
       (1 - meta.finalDefPct / 100) *
       (1 - meta.finalDodgePct / 100) *
-      (1 - meta.undyingDuty);
+      (1 - meta.undyingDuty)
+    );
+  };
+
+  const calcSlotRawSurvival = (meta: TankCandidateMeta, pressureShare: number): number => {
+    const mitigatedDps = calcSlotMitigatedDps(meta, pressureShare);
 
     const slotDps = breakdowns[meta.slotIndex].sustainedDps;
     const lifestealHps =
@@ -756,7 +769,30 @@ export function evaluateSquadAgainstBoss(
         ? Math.min(18, calcSlotRawSurvival(offFront, 1.0) * 0.2)
         : 0;
 
+  const calcSlotSafetyCapacity = (meta: TankCandidateMeta, pressureShare: number): number => {
+    const mitigatedDps = calcSlotMitigatedDps(meta, pressureShare);
+    const slotDps = breakdowns[meta.slotIndex].sustainedDps;
+    const lifestealHps =
+      Math.min(meta.finalHp * 0.06, slotDps * (meta.lifestealPct / 100) * 0.08) * healMult;
+    const teamHealHps =
+      meta.finalHp *
+      (squadHealHpPerSecPct / 100) *
+      (1 + meta.healingPct / 100) *
+      healMult;
+    const poolHp = meta.finalHp * meta.selfReviveMult * waveResurrectMult;
+    const totalCapacity = poolHp + (teamHealHps + lifestealHps) * safeDurationSec;
+    const totalIncoming = Math.max(1, mitigatedDps * safeDurationSec);
+    return totalCapacity / totalIncoming;
+  };
+
+  const mitigatedBossDpsOnFront = Math.round(calcSlotMitigatedDps(leadFront, leadShare));
   const combinedFrontRawSurvival = rawLeadSurvival + secondaryHoldBonusSec;
+  const rawSafetyRatio =
+    calcSlotSafetyCapacity(leadFront, leadShare) +
+    (offFront && offFront.heroDef.role === 'Tank'
+      ? calcSlotSafetyCapacity(offFront, 1.0) * 0.35
+      : 0);
+  const frontlineSafetyMult = Math.min(99, Math.round(rawSafetyRatio * 100) / 100);
   const expectedSurvivalSec = Math.min(safeDurationSec, combinedFrontRawSurvival);
   const survivesFullFight = combinedFrontRawSurvival >= safeDurationSec;
 
@@ -793,6 +829,14 @@ export function evaluateSquadAgainstBoss(
     breakdowns.reduce((sum, b) => sum + b.sustainedDps, 0) + petDps;
   const practicalTotalBossDamage =
     teamSustainedDps * safeDurationSec * practicalDamageFactor;
+
+  let estimatedKillTimeSec: number | null = null;
+  let canKillBeforeTimeout = false;
+  if (boss.targetHp && boss.targetHp > 0 && teamSustainedDps > 0) {
+    const rawKillSec = boss.targetHp / teamSustainedDps;
+    estimatedKillTimeSec = Math.round(rawKillSec * 10) / 10;
+    canKillBeforeTimeout = rawKillSec <= expectedSurvivalSec && rawKillSec <= safeDurationSec;
+  }
 
   // World Boss Loot Bag Milestones
   let worldBossBagsReached = 0;
@@ -851,10 +895,14 @@ export function evaluateSquadAgainstBoss(
     practicalTotalBossDamage,
     frontlineSlotIndex: leadFront.slotIndex,
     frontlineEhp,
+    mitigatedBossDpsOnFront,
+    frontlineSafetyMult,
     expectedSurvivalSec,
     frontRowSurvivalSec,
     survivesFullFight,
     practicalDamageFactor,
+    estimatedKillTimeSec,
+    canKillBeforeTimeout,
     ineligibleSlotIndices,
     activeTeamUps: teamUpRes.activeTeamUps,
     perHeroTeamUp: teamUpRes.perHeroWinningTeamUp,

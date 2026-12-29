@@ -95,10 +95,37 @@ const DEFAULT_ACCOUNT_BUFFS: AccountBuffs = {
   guildSkillTier: 'None',
 };
 
-const DIFFICULTY_PRESSURE_MULT: Record<BossConfigOverrides['difficultyTier'], number> = {
-  Normal: 0.65,
-  Nightmare: 0.9,
-  Abyss: 1.15,
+const DIFFICULTY_PROFILE: Record<
+  BossConfigOverrides['difficultyTier'],
+  {
+    pressureMult: number;
+    armorMult: number;
+    shieldEnrageMult: number;
+    hpMult: number;
+    powerMult: number;
+  }
+> = {
+  Normal: {
+    pressureMult: 0.6,
+    armorMult: 0.65,
+    shieldEnrageMult: 0.5,
+    hpMult: 0.35,
+    powerMult: 0.45,
+  },
+  Nightmare: {
+    pressureMult: 0.95,
+    armorMult: 0.9,
+    shieldEnrageMult: 0.85,
+    hpMult: 1.0,
+    powerMult: 1.0,
+  },
+  Abyss: {
+    pressureMult: 1.3,
+    armorMult: 1.15,
+    shieldEnrageMult: 1.25,
+    hpMult: 2.0,
+    powerMult: 1.75,
+  },
 };
 
 function isNonEmptyStr(v: unknown): v is string {
@@ -591,14 +618,27 @@ function buildEffectiveBoss(
 ): BossDef {
   const baseBoss =
     catalog.bosses.find((b) => b.id === activeBossId) ?? catalog.bosses[0];
-  const mult = DIFFICULTY_PRESSURE_MULT[bossOverrides.difficultyTier] ?? 1;
+  const prof = DIFFICULTY_PROFILE[bossOverrides.difficultyTier] ?? DIFFICULTY_PROFILE.Abyss;
   return {
     ...baseBoss,
     element: baseBoss.requiredCounterElement
       ? baseBoss.element
       : (bossOverrides.element ?? baseBoss.element),
     durationSec: bossOverrides.durationSec ?? baseBoss.durationSec,
-    dpsPressure: Math.round(baseBoss.dpsPressure * mult),
+    dpsPressure: Math.round(baseBoss.dpsPressure * prof.pressureMult),
+    baseArmor: Math.min(0.68, Math.round(baseBoss.baseArmor * prof.armorMult * 1000) / 1000),
+    ...(baseBoss.shieldHpPct !== undefined
+      ? { shieldHpPct: Math.round(baseBoss.shieldHpPct * prof.shieldEnrageMult) }
+      : {}),
+    ...(baseBoss.enragePer10sPct !== undefined
+      ? { enragePer10sPct: Math.round(baseBoss.enragePer10sPct * prof.shieldEnrageMult) }
+      : {}),
+    ...(baseBoss.targetHp !== undefined
+      ? { targetHp: Math.round(baseBoss.targetHp * prof.hpMult) }
+      : {}),
+    ...(baseBoss.recommendedPower !== undefined
+      ? { recommendedPower: Math.round(baseBoss.recommendedPower * prof.powerMult) }
+      : {}),
     immunities:
       bossImmunities.length > 0
         ? Array.from(new Set([...(baseBoss.immunities ?? []), ...bossImmunities]))

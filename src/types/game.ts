@@ -266,6 +266,7 @@ export interface BossDef {
   durationSec: number;
   baseArmor: number;
   dpsPressure: number;
+  targetHp?: number;
   recommendedPower?: number;
   requiredCounterElement?: Element;
   healingMultiplier?: number;

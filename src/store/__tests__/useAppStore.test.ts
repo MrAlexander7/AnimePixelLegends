@@ -1,6 +1,7 @@
 import { act, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { DEFAULT_CATALOG } from '../../data';
+import { evaluateSquadAgainstBoss } from '../../engine/combatEngine';
 import { sanitizeSquadAgainstCatalog, useAppStore } from '../useAppStore';
 
 describe('useAppStore & sanitizeSquadAgainstCatalog', () => {
@@ -345,5 +346,53 @@ describe('useAppStore & sanitizeSquadAgainstCatalog', () => {
     expect(result.current.ownedRoster.gearCopies['golden-dragon-cannon']).toBeGreaterThanOrEqual(1);
     expect(result.current.ownedRoster.ownedPets['wish-dragon']).toBe(true);
     expect(result.current.ownedRoster.ownedAmulets['dark-krampus-amulet']).toBe(true);
+  });
+
+  it('scales boss armor, shield, targetHp, incoming pressure, and squad KPIs across Normal, Nightmare, and Abyss difficulties', () => {
+    const { result } = renderHook(() => useAppStore());
+
+    act(() => {
+      result.current.updateBossOverrides({ difficultyTier: 'Normal' });
+    });
+    const normalBoss = result.current.activeBoss;
+    const normalEval = evaluateSquadAgainstBoss(
+      result.current.squad,
+      normalBoss,
+      result.current.effectiveCatalog,
+    );
+
+    act(() => {
+      result.current.updateBossOverrides({ difficultyTier: 'Nightmare' });
+    });
+    const nightmareBoss = result.current.activeBoss;
+    const nightmareEval = evaluateSquadAgainstBoss(
+      result.current.squad,
+      nightmareBoss,
+      result.current.effectiveCatalog,
+    );
+
+    act(() => {
+      result.current.updateBossOverrides({ difficultyTier: 'Abyss' });
+    });
+    const abyssBoss = result.current.activeBoss;
+    const abyssEval = evaluateSquadAgainstBoss(
+      result.current.squad,
+      abyssBoss,
+      result.current.effectiveCatalog,
+    );
+
+    // Boss armor, incoming pressure, and target HP all scale strictly upward Normal < Nightmare < Abyss
+    expect(normalBoss.baseArmor).toBeLessThan(nightmareBoss.baseArmor);
+    expect(nightmareBoss.baseArmor).toBeLessThan(abyssBoss.baseArmor);
+    expect(normalBoss.dpsPressure).toBeLessThan(nightmareBoss.dpsPressure);
+    expect(nightmareBoss.dpsPressure).toBeLessThan(abyssBoss.dpsPressure);
+    expect(normalBoss.targetHp!).toBeLessThan(nightmareBoss.targetHp!);
+    expect(nightmareBoss.targetHp!).toBeLessThan(abyssBoss.targetHp!);
+
+    // Squad sustained DPS & tank safety margin are visibly higher on Normal than on Abyss, and kill time is faster
+    expect(normalEval.teamSustainedDps).toBeGreaterThan(nightmareEval.teamSustainedDps);
+    expect(nightmareEval.teamSustainedDps).toBeGreaterThan(abyssEval.teamSustainedDps);
+    expect(normalEval.frontlineSafetyMult).toBeGreaterThan(abyssEval.frontlineSafetyMult * 1.5);
+    expect(normalEval.estimatedKillTimeSec!).toBeLessThan(abyssEval.estimatedKillTimeSec!);
   });
 });

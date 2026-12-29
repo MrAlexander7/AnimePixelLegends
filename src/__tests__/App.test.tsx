@@ -20,6 +20,13 @@ describe('App v2.0 — Tactical Command Deck, My Roster Auto-Builder, Blueprints
     expect(screen.getAllByText(/Ten-Tails/i).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/Beast Chakra Amulet/i).length).toBeGreaterThan(0);
 
+    // Switching difficulty from Abyss to Normal visibly updates Boss Armor %, Tank Safety Margin, and Boss HP kill readout
+    const abyssArmorText = screen.getByText(/Броня боса:/i).textContent;
+    fireEvent.click(screen.getByRole('button', { name: /^Normal$/i }));
+    const normalArmorText = screen.getByText(/Броня боса:/i).textContent;
+    expect(normalArmorText).not.toBe(abyssArmorText);
+    expect(screen.getByText(/Запас ×/i)).toBeInTheDocument();
+
     // Pair Sorcerer King with Pure-White Devil -> activates "Supreme Being and Overseer" Team-Up bond!
     const slot4Select = screen.getByLabelText(/Герой слота 4/i);
     fireEvent.change(slot4Select, { target: { value: 'sorcerer-king' } });

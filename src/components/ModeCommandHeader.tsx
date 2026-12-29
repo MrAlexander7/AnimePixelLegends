@@ -329,13 +329,31 @@ export function ModeCommandHeader({
               {formatCompactNumber(evaluation.practicalTotalBossDamage)}
             </div>
             <div className="mt-0.5 text-[11px] text-[#9FB0C7]">
-              {activeBoss.lootBagMilestones
-                ? `Набито Loot Bags: ${evaluation.worldBossBagsReached}/4${
-                    evaluation.nextWorldBossBagDamage
-                      ? ` (наступний на ${formatCompactNumber(evaluation.nextWorldBossBagDamage)})`
-                      : ' (максимум!)'
-                  }`
-                : `Дроп: ${activeBoss.notableDropsUa.split(',')[0]}`}
+              {activeBoss.lootBagMilestones ? (
+                `Набито Loot Bags: ${evaluation.worldBossBagsReached}/4${
+                  evaluation.nextWorldBossBagDamage
+                    ? ` (наступний на ${formatCompactNumber(evaluation.nextWorldBossBagDamage)})`
+                    : ' (максимум!)'
+                }`
+              ) : activeBoss.targetHp ? (
+                evaluation.canKillBeforeTimeout && evaluation.estimatedKillTimeSec !== null ? (
+                  <span className="font-semibold text-[#34D399]">
+                    Бос ({formatCompactNumber(activeBoss.targetHp)} HP): вбито за ~
+                    {Math.max(1, Math.ceil(evaluation.estimatedKillTimeSec))}с
+                  </span>
+                ) : (
+                  <span className="font-medium text-[#FDA4AF]">
+                    Бос ({formatCompactNumber(activeBoss.targetHp)} HP): знято{' '}
+                    {Math.min(
+                      99,
+                      Math.round((evaluation.practicalTotalBossDamage / activeBoss.targetHp) * 100),
+                    )}
+                    % за таймер
+                  </span>
+                )
+              ) : (
+                `Дроп: ${activeBoss.notableDropsUa.split(',')[0]}`
+              )}
             </div>
           </div>
 
@@ -344,8 +362,9 @@ export function ModeCommandHeader({
             <div className="font-display font-mono-num mt-1 text-xl font-semibold text-[#F1F5F9]">
               {formatCompactNumber(evaluation.teamSustainedDps)}/с
             </div>
-            <div className="mt-0.5 text-[11px] text-[#9FB0C7]">
-              Внесок пета: {formatCompactNumber(evaluation.petDps)}/с
+            <div className="font-mono-num mt-0.5 text-[11px] text-[#9FB0C7]">
+              Броня боса: {Math.round(activeBoss.baseArmor * 100)}% · Пет:{' '}
+              {formatCompactNumber(evaluation.petDps)}/с
             </div>
           </div>
 
@@ -369,7 +388,8 @@ export function ModeCommandHeader({
               {Math.round(evaluation.expectedSurvivalSec)}с / {activeBoss.durationSec}с
             </div>
             <div className="font-mono-num mt-0.5 text-[11px] text-[#9FB0C7]">
-              EHP фронту: {formatCompactNumber(evaluation.frontlineEhp)}
+              Тиск: {formatCompactNumber(evaluation.mitigatedBossDpsOnFront)}/с · Запас ×
+              {evaluation.frontlineSafetyMult.toFixed(1)}
             </div>
           </div>
 
