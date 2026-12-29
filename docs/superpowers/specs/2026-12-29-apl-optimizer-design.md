@@ -40,10 +40,16 @@ Players in *Anime Pixel Legends* assemble a **4-Hero squad + 1 Active Pet (with 
      - **Team DPS (Sustained)**
      - **Frontline Tank EHP & Expected Survival Time**
      - **Ukrainian Breakdown Reasons** (e.g., *"+16.4% урону пачки за рахунок 30% Armor Break"*, *"+28.0% особистого DPS завдяки синергії з Burn від Crimson Lioness"*, *"Попередження: дублювання Armor Break дає лише +3.2% додаткового аптайму"*).
-5. **Custom Database Editor & Local Persistence:**
+5. **Smart Mismatch Diagnostics & Replacement Advisor ("Чому не підходить і на що замінити"):**
+   - Automatically inspects every equipped Gear, Crest, Pet, and Pet Amulet on the squad and flags suboptimal or mismatched choices (`critical` / `warning` / `tip`) with a plain-Ukrainian reason **why** (e.g., Tank gear on a DPS hero; dead conditional passive like `+35% vs Burn` on *Hellfire Fang* when squad Burn uptime is near 0%, or `+35% vs Bleed` on *Mad Clown Scythe* with 0% Bleed; redundant overlapping *Armor Break* items; wrong-role Crest; fragile DPS crest/gear on a frontline Tank that dies early; outgrown early-game gear).
+   - For every flagged slot, immediately lists **concrete replacement options** (both accessible Farmable/Craftable upgrades and Endgame Best-in-Slot) with their `+%` team impact gain, exact **Drop Source ("Де взяти")**, and a **1-click "Замінити"** button.
+6. **Built-in Full Game Wiki / Equipment & Roster Codex ("База спорядження та героїв без Вікі"):**
+   - Dedicated searchable & filterable directory tab containing **all documented Heroes (Rare → Divine + Awakened forms), all Gear (DPS / Tank / Support), all 14 Crests, all Pets (including all Tailed Beasts, Pet Egg, Beast Egg, and Event pets), and Pet Amulets/Charms**.
+   - Every entry shows its **exact Drop Source & Acquisition Method** (Raid name, Elemental Rush boss, World Boss, Story Chapter / Blacksmith fragment craft cost, Egg & `%` drop chance, or *Trading Only* for retired items), full stat ranges (`+0` to `+10` interactive preview), Ukrainian description of passives/actives, recommended heroes/roles, and a 1-click **"Приміряти в команду"** action.
+7. **Custom Database Editor & Local Persistence:**
    - Save multiple named Squad Presets in `localStorage`.
    - Add or edit custom Heroes, Gear, Crests, Pets, and Pet Amulets directly in the UI (`localStorage` overlay merged cleanly over `src/data/` defaults) + Export/Import full state as JSON.
-6. **GitHub Repository + GitHub Pages Live Auto-Update:**
+8. **GitHub Repository + GitHub Pages Live Auto-Update:**
    - Automated `.github/workflows/deploy.yml` building and deploying to **GitHub Pages** on every `git push` to `main`. When the user asks for code/data changes in future chats, committing and pushing updates both GitHub and the live web URL within ~60 seconds.
 
 ### Non-Goals
@@ -93,7 +99,7 @@ Players in *Anime Pixel Legends* assemble a **4-Hero squad + 1 Active Pet (with 
 #### Hero Slot (`4 slots` in Squad, unique heroes)
 - `heroId`: Reference to catalog Hero (`baseAtkAt60`, `baseHpAt60`, `baseDefPct`, `baseCritChance`, `baseCritDmg`, `baseAtkSpeed`, `ultMultiplier`, `ultCooldownBase`, `element`, `role`, `bossDamageBonusPct`, `innateEffects[]` such as Burn application, Time-Stop/Freeze CC, Team ATK buff, Team Energy gen, Self-Revive/Heal).
 - `level`: `1..80` (default `60`, or `80` when `awakened = true`; linear/curve scaling normalized around Lv.60 baseline, `+1.5%` base stats per level above 60 in addition to Awakening bonus).
-- `awakened`: `boolean` (grants `+20%` base HP & ATK, unlocks level 80 cap, and activates hero's awakened passive modifier if defined).
+- `awakened`: `boolean` (**Game Rule:** Only `Rare`, `Epic`, `Legendary`, and `Mythic` heroes can awaken at Level 60 -> unlocking Level 80 cap, `+20%` base HP & ATK, awakened title, and upgraded skill; `Secret` and `Divine` heroes have `canAwaken: false` and UI disables Awakening toggle for them).
 - `limitBreak`: `0..5` (`+10%` base HP & ATK per step).
 - `gear`: `[EquippedGear | null, EquippedGear | null]`
   - Rule: Two copies of the *exact same gear ID* on the same hero cannot double-trigger unique named passives/actives (UI warns and engine deduplicates named passive/active per hero).
@@ -159,15 +165,32 @@ Evaluates `Squad + Pet/Amulet` against `BossConfig` (`durationSec`, `element`, `
 
 ---
 
-## 6. Seeded Game Database (`src/data/`)
+## 6. Comprehensive Seeded Game Database (`src/data/`)
 
-Shipped out-of-the-box with curated, realistic entries covering early, mid, and endgame meta (plus easy UI extension for new patches):
-- **Heroes (14+):** *Soul King* (Divine Light DPS), *Number One Hero* (Secret Light DPS), *Crimson Lioness* (Secret Fire DPS/Burn), *Final Moon Fang* (Secret Dark DPS), *All-Creation Devil* (Secret Dark DPS), *Masked Sovereign* (Secret DPS), *The One / Lion of Pride* (Mythic Fire DPS), *Requiem Gangstar* (Awakened Mythic Support/CC), *Dragonfire Brawler* (Mythic Fire DPS), plus dedicated Tank & Support staples (*Abyssal Vanguard / Frontline Tank*, *Shadow Monarch / Undying Tank*, *Celestial Priestess / Energy Support*, *Shrine Maiden / Healer Support*, *Frost Sovereign / CC Support*).
-- **Gear (18+ across DPS / Tank / Support):** *Golden Dragon Cannon* (Divine), *Gun Devil's Maw* (Secret), *Hellfire Fang* (Secret), *Fused Devil Scythe* (Secret), *Mask of the Owl Empress* (Secret Raid), *Glacier Leash* (Secret/Event), *Hand of God Charm* (Secret DPS), *Frostlord BioBracer*, *Ribcage Arm Cannon*; Tank: *Abyssal Carapace* (Secret), *Witch's Hat*, *Cosmos Shroud*, *Ribcage Plate*, *Pale Horn Helm*; Support: *Cloud Lotus Throne* (Secret), *Heavenly Dragon Mantle*, *Twin Soul Pendant*, *Hexlord Staff*, *Arachne Spider Brooch*.
-- **Crests (8+):** *Void Monarch* (Secret), *Celestial Sovereign* (Secret), *Drums of the Sun / Liberation* (Mythic), *Moonlight Miracle* (Mythic), *Twin Dragon Sovereign* (Mythic), *Storm Titan* (Legendary), *Everlasting Dragon / Eternal Dragon* (Legendary), *Warrior's Spirit* (Epic).
-- **Pets (8+):** *Wish Dragon* (Divine Support), *Ten-Tails* (Secret Attack), *Cursed Queen* (Secret Attack), *Reaper Raven* (Secret), *Nine-Tail Chakra Fox* (Mythic), *Five-Tail Horse* (Mythic Support/Speed), *Eight-Tail Ox* (Mythic Tank), *Wheel Guardian* (Mythic).
-- **Pet Amulets / Charms (8+):** *Dark Krampus Amulet / Charm* (Secret), *Frost Crystal Mythic Amulet* (Mythic), *Reaper Soul Amulet* (Mythic), *Santa Saw Pup Charm* (Legendary `+6%`), *Golden Lotus Pet Amulet* (Secret Raid), *Beast Chakra Collar/Amulet* (Legendary Boss DMG), *Epic Pet Charm* (`+4%`), *Rare Pet Charm* (`+2%`), plus 1-click **"Свій амулет пета"** creator.
-- **Boss / Raid Presets (7):** *Owl Empress Raid*, *Gun Devil Raid*, *Abyssal Devil (World Boss)*, *Golden Sky Emperor (Secret Boss)*, *Krampus Raid*, *Weekly Guild Boss*, *Elemental Rush (Selectable Element)*.
+Shipped out-of-the-box with the full documented *Anime Pixel Legends* catalog and drop-source guide (plus UI Custom Editor for future patches):
+- **Heroes (35+ covering Rare → Divine + Awakened transformations):**
+  - *Divine (cannot awaken):* *Soul King*.
+  - *Secret (cannot awaken):* *Number One Hero*, *Crimson Lioness*, *Final Moon Fang*, *Contract Queen*, *Absolute Despair*, *Masked Sovereign*, *Stitched Scythemaster*.
+  - *Mythic (with Awakened forms):* *Pure-White Devil ➔ Guardian Overseer*, *Wind Spirit Mage ➔ Spirit Saint*, *Ashen Knight Commander ➔ Knight of the Severed Universe*, *Anti-Magic Swordsman ➔ All-Creation Devil*, *Lion of Pride ➔ The One*, *Sorcerer King ➔ Overlord of Death*, *Phantom Knight ➔ Thousand Blades Knight*, *White Hawk ➔ Wing of Darkness*, *Demon Lord of the Tempest ➔ Void God Tempest*, *Cosmic Fear Monster ➔ Awakened Cosmic Monster*, *Dragonfire Brawler ➔ Infernal Dragon Fist*, *Gangstar ➔ Requiem Gangstar*.
+  - *Legendary (with Awakened forms):* *Stone World Scientist ➔ Grand Kingdom Scientist*, *Water Goddess ➔ Goddess of the Sacred Flood*, *Hairpin Healer ➔ Rejection Princess*, *Limitless Sorcerer ➔ Six-Eyes Honored One*, *Sun God ➔ Sun God Pirate*, *Nine-Tails Sage ➔ Six Paths Sage*, *Serious Hero ➔ Caped Baldy*, *Sky Dragon Slayer ➔ Dragon Force Slayer*, *Archmage of Ruin ➔ Crimson Explosion Mage*.
+  - *Epic & Rare (F2P Awakening carries):* *Masked Swordsman ➔ Hollow Mask Vizard*, *Butterfly Healer ➔ Insect Pillar*, *Thunder Slayer ➔ Thunder God Speed*, *Flame Swordsman ➔ Flame Hashira*, *Shadow Assassin ➔ Monarch of Shadows*, *Green Beast ➔ Eight Gates Master*, *Copy Ninja ➔ Sharingan Hokage*, *Desert Gourd Mage ➔ Sand Sovereign*.
+- **Gear (28+ across DPS / Tank / Support with Drop Sources & Availability Tags):**
+  - *DPS:* *Golden Dragon Cannon* (Divine — Golden Sky Emperor Boss), *Arsenal Horror's Maw / Gun Devil's Maw* (Secret — Arsenal Horror Raid), *Hellfire Fang* (Secret — Ifrit Elemental Rush), *Fused Devil Scythe* (Secret — Twin Devils / Trading), *Mad Clown Scythe* (Secret — Ant Nest / Trading, `+35% vs Bleed`), *Staff of Seven Jewels* (Secret — Siege Golem Raid), *Glacier Leash* (Secret — Krampus Raid), *One-Eyed Mask* (Secret — Reaper Chest 0.3% / Trading), *Mask of the Owl Empress* (Secret — Owl Empress Raid), *Hand of God Charm* (Secret — Boss / Trading), *Arsenal Horror Rifle* (Mythic — Arsenal Horror Raid), *Lance of the First* (Mythic — Siege Golem Raid), *Frostlord BioBracer* (Legendary — Story / Craft), *Lanza del Relampago* (Legendary — World 2 Story Drop), *Ribcage Arm Cannon* (Epic — Early Story / Blacksmith).
+  - *Tank:* *Abyssal Carapace* (Secret — Abyssal Devil World Boss), *Arsenal Horror Heart* (Secret — Arsenal Horror Raid, wave resurrect), *Undying Rose Bulwark* (Secret/Limited — Event / Trading Only), *Twin Devil Mantle* (Secret — Twin Devils / Trading), *Owl Empress Feather Cloak* (Mythic — Owl Empress Raid), *Witch's Hat* (Legendary — Story / Craft), *Cosmos Shroud* (Legendary — Story / Event), *Palehorn Helm* (Legendary — Blacksmith 150 Hollow Desert Ch.7 fragments), *Ribcage Plate* (Epic — Early Story).
+  - *Support:* *Crown of the Black Eclipse* (Secret — Void Event / Trading Only), *Cloud Lotus Throne* (Secret — Golden Sky Emperor Boss), *Twin Soul Pendant* (Secret — Twin Devils / Trading), *Heavenly Dragon Mantle* (Secret — Raid / Exchange), *Owl Empress Soul Lantern* (Mythic — Owl Empress Raid), *Eclipse Scepter* (Mythic — Elemental Raid), *Hexlord Staff* (Legendary — Story / Craft), *Arachne Spider Brooch* (Epic — Early Story).
+- **All 14 Official Crests:**
+  - *Secret (0.001%, 10k pity):* *Void Monarch*, *Celestial Sovereign*.
+  - *Mythic (0.1%):* *Drums of Liberation (Drums of the Sun)*, *Twin Dragon Sovereign*, *Moonlight Miracle*.
+  - *Legendary (1%):* *Eternal Dragon (Everlasting Dragon)*, *Phoenix of Rebirth*, *Perfect Susanoo*.
+  - *Epic (10%):* *Crimson Insight*, *Frozen Soul*, *Water Breathing*.
+  - *Common/Rare (88.9%):* *Wings of Freedom*, *Thunder Breathing*, *Will of Fire*.
+- **Pets (22+ across Pet Egg, Beast Egg, Winter/Frost & Season):**
+  - *Divine:* *Wish Dragon* (Pet Egg `0.001%`), *Frost Chimera* (Frost Crystals).
+  - *Secret:* *Ten-Tails* (Beast Egg `0.5%`), *Cursed Queen* (Pet Egg `0.01%`), *Aurora Wolf* (Winter Egg), *Reaper Raven* (Guild Reaper Season).
+  - *Mythic (All 9 Tailed Beasts + Meta):* *One-Tail Tanuki*, *Two-Tail Cat*, *Three-Tail Turtle*, *Four-Tail Ape*, *Five-Tail Horse*, *Six-Tail Slug*, *Seven-Tail Beetle*, *Eight-Tail Ox*, *Nine-Tail Chakra Fox*, *Wheel Guardian*.
+  - *Legendary / Epic / Rare:* *Monkey King* (Pet Egg `11%`), *Santa Saw Pup* (Pixelmas), *Sky Cat*, *Boss Toad*, *Sage Cat*, *Pilot Duck*.
+- **Pet Amulets / Charms (12+):** *Dark Krampus Amulet / Charm* (Secret), *Frost Crystal Sovereign Amulet* (Secret), *Golden Sky Pet Amulet* (Secret), *Reaper Soul Pet Charm* (Mythic), *Pixelmas Bell Amulet* (Mythic), *Beast Chakra Amulet* (Mythic), *Owl Feather Pet Charm* (Mythic), *Santa Saw Charm* (Legendary `+6%`), *Mythic Pet Skin/Charm* (`+8%`), *Legendary Pet Charm* (`+6%`), *Epic Pet Charm* (`+4%`), *Rare Pet Charm* (`+2%`).
+- **Boss / Raid Presets (8):** *Owl Empress Raid*, *Arsenal Horror (Gun Devil) Raid*, *Siege Golem Raid*, *Abyssal Devil (World Boss)*, *Golden Sky Emperor (Secret Boss)*, *Krampus Raid*, *Weekly Guild Boss*, *Elemental Rush (Selectable Element)*.
 
 ---
 
