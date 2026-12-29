@@ -1,7 +1,17 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { DEFAULT_CATALOG, DEFAULT_STARTER_SQUAD } from '../data';
+import {
+  createDefaultOwnedRoster,
+  DEFAULT_CATALOG,
+  DEFAULT_STARTER_SQUAD,
+} from '../data';
+import {
+  autoBuildBestTeam,
+  type AutoBuildResult,
+} from '../engine/teamBuilderEngine';
 import type {
+  AccountBuffs,
   BossDef,
+  BossImmunity,
   CrestDef,
   Element,
   EquippedGear,
@@ -9,7 +19,9 @@ import type {
   EquippedPet,
   GameCatalog,
   GearDef,
+  GuildSkillTier,
   HeroDef,
+  OwnedRoster,
   PetAmuletDef,
   PetDef,
   Rarity,
@@ -36,6 +48,13 @@ const VALID_RARITIES = new Set<Rarity>([
   'Divine',
 ]);
 const VALID_DIFFICULTIES = new Set(['Normal', 'Nightmare', 'Abyss']);
+const VALID_CREST_TIERS = new Set<OwnedRoster['targetCrestTier']>([
+  'Legendary',
+  'Mythic',
+  'Secret',
+]);
+const VALID_GUILD_TIERS = new Set<GuildSkillTier>(['None', 'Mid', 'Max']);
+const VALID_IMMUNITIES = new Set<BossImmunity>(['Burn', 'Bleed', 'Control']);
 
 export interface CustomEntitiesOverlay {
   heroes: HeroDef[];
@@ -52,12 +71,15 @@ export interface BossConfigOverrides {
 }
 
 interface PersistedState {
-  version: 1;
+  version: 1 | 2;
   squad: SquadLoadout;
   savedPresets: SquadLoadout[];
   activeBossId: string;
   bossOverrides: BossConfigOverrides;
   customEntities: CustomEntitiesOverlay;
+  ownedRoster: OwnedRoster;
+  accountBuffs: AccountBuffs;
+  bossImmunities: BossImmunity[];
 }
 
 const EMPTY_CUSTOM: CustomEntitiesOverlay = {
@@ -66,6 +88,17 @@ const EMPTY_CUSTOM: CustomEntitiesOverlay = {
   crests: [],
   pets: [],
   petAmulets: [],
+};
+
+const DEFAULT_ACCOUNT_BUFFS: AccountBuffs = {
+  kitchenFoodId: null,
+  guildSkillTier: 'None',
+};
+
+const DIFFICULTY_PRESSURE_MULT: Record<BossConfigOverrides['difficultyTier'], number> = {
+  Normal: 0.65,
+  Nightmare: 0.9,
+  Abyss: 1.15,
 };
 
 function isNonEmptyStr(v: unknown): v is string {
@@ -238,6 +271,9 @@ export function mergeCatalog(
     pets: mergeById(base.pets, custom.pets),
     petAmulets: mergeById(base.petAmulets, custom.petAmulets),
     bosses: base.bosses,
+    teamUps: base.teamUps,
+    kitchenFoods: base.kitchenFoods,
+    blueprints: base.blueprints,
   };
 }
 
@@ -326,7 +362,12 @@ function sanitizeHeroSlot(
 
   const rawGearArr = Array.isArray(obj.gear) ? obj.gear : [null, null];
   const g0 = sanitizeEquippedGear(rawGearArr[0], gearIds);
-  const g1 = sanitizeEquippedGear(rawGearArr[1], gearIds);
+  let g1 = sanitizeEquippedGear(rawGearArr[1], gearIds);
+
+  // Hard Update 3.2 Rule: a single hero cannot wear two copies of the same gearId (Review Focus #4)
+  if (g0 && g1 && g0.gearId === g1.gearId) {
+    g1 = null;
+  }
 
   const rawCrest = typeof obj.crestId === 'string' ? obj.crestId : null;
   const crestId = rawCrest && crestIds.has(rawCrest) ? rawCrest : null;
@@ -422,14 +463,161 @@ export function sanitizeSquadAgainstCatalog(
   };
 }
 
+function sanitizeOwnedRoster(
+  raw: unknown,
+  squad: SquadLoadout,
+  savedPresets: SquadLoadout[],
+  catalog: GameCatalog,
+): OwnedRoster {
+  if (!raw || typeof raw !== 'object') {
+    // Legacy v1 migration: seed from starter F2P pool + equipped squad & saved presets
+    const seeded = createDefaultOwnedRoster(squad);
+    for (const preset of savedPresets) {
+      for (const slot of preset.heroes) {
+        if (slot.heroId) {
+          seeded.heroes[slot.heroId] = {
+            owned: true,
+            awakened: Boolean(seeded.heroes[slot.heroId]?.awakened || slot.awakened),
+          };
+        }
+        for (const g of slot.gear) {
+          if (g?.gearId) {
+            seeded.gearCopies[g.gearId] = Math.max(1, seeded.gearCopies[g.gearId] ?? 0);
+          }
+        }
+      }
+      if (preset.pet.petId) seeded.ownedPets[preset.pet.petId] = true;
+      if (preset.pet.amulet?.amuletId) seeded.ownedAmulets[preset.pet.amulet.amuletId] = true;
+    }
+    return seeded;
+  }
+
+  const obj = raw as Partial<OwnedRoster>;
+  const heroMap = new Map(catalog.heroes.map((h) => [h.id, h]));
+  const gearIds = new Set(catalog.gear.map((g) => g.id));
+  const petIds = new Set(catalog.pets.map((p) => p.id));
+  const amuletIds = new Set(catalog.petAmulets.map((a) => a.id));
+
+  const heroes: OwnedRoster['heroes'] = {};
+  if (obj.heroes && typeof obj.heroes === 'object') {
+    for (const [hid, val] of Object.entries(obj.heroes)) {
+      const def = heroMap.get(hid);
+      if (def && val && typeof val === 'object') {
+        heroes[hid] = {
+          owned: Boolean(val.owned),
+          awakened: Boolean(def.canAwaken && val.awakened),
+        };
+      }
+    }
+  }
+
+  const gearCopies: Record<string, number> = {};
+  if (obj.gearCopies && typeof obj.gearCopies === 'object') {
+    for (const [gid, val] of Object.entries(obj.gearCopies)) {
+      if (gearIds.has(gid) && typeof val === 'number' && Number.isFinite(val)) {
+        const clamped = Math.max(0, Math.min(4, Math.round(val)));
+        if (clamped > 0) gearCopies[gid] = clamped;
+      }
+    }
+  }
+
+  const ownedPets: Record<string, boolean> = {};
+  if (obj.ownedPets && typeof obj.ownedPets === 'object') {
+    for (const [pid, val] of Object.entries(obj.ownedPets)) {
+      if (petIds.has(pid) && val) ownedPets[pid] = true;
+    }
+  }
+
+  const ownedAmulets: Record<string, boolean> = {};
+  if (obj.ownedAmulets && typeof obj.ownedAmulets === 'object') {
+    for (const [aid, val] of Object.entries(obj.ownedAmulets)) {
+      if (amuletIds.has(aid) && val) ownedAmulets[aid] = true;
+    }
+  }
+
+  const targetCrestTier = VALID_CREST_TIERS.has(obj.targetCrestTier as OwnedRoster['targetCrestTier'])
+    ? (obj.targetCrestTier as OwnedRoster['targetCrestTier'])
+    : 'Mythic';
+  const defaultGearGrade = VALID_GRADES.has(obj.defaultGearGrade as RollGrade)
+    ? (obj.defaultGearGrade as RollGrade)
+    : 'A';
+  const defaultGearLevel =
+    typeof obj.defaultGearLevel === 'number' && Number.isFinite(obj.defaultGearLevel)
+      ? Math.max(0, Math.min(10, Math.round(obj.defaultGearLevel)))
+      : 6;
+
+  return {
+    sandboxUnlimitedGear: Boolean(obj.sandboxUnlimitedGear),
+    targetCrestTier,
+    defaultGearGrade,
+    defaultGearLevel,
+    heroes,
+    gearCopies,
+    ownedPets,
+    ownedAmulets,
+  };
+}
+
+function sanitizeAccountBuffs(raw: unknown, catalog: GameCatalog): AccountBuffs {
+  if (!raw || typeof raw !== 'object') return DEFAULT_ACCOUNT_BUFFS;
+  const obj = raw as Partial<AccountBuffs>;
+  const foodIds = new Set((catalog.kitchenFoods ?? []).map((f) => f.id));
+  const kitchenFoodId =
+    typeof obj.kitchenFoodId === 'string' && foodIds.has(obj.kitchenFoodId)
+      ? obj.kitchenFoodId
+      : null;
+  const guildSkillTier = VALID_GUILD_TIERS.has(obj.guildSkillTier as GuildSkillTier)
+    ? (obj.guildSkillTier as GuildSkillTier)
+    : 'None';
+  return { kitchenFoodId, guildSkillTier };
+}
+
+function sanitizeBossImmunities(raw: unknown): BossImmunity[] {
+  if (!Array.isArray(raw)) return [];
+  const out = new Set<BossImmunity>();
+  for (const item of raw) {
+    if (VALID_IMMUNITIES.has(item as BossImmunity)) {
+      out.add(item as BossImmunity);
+    }
+  }
+  return Array.from(out);
+}
+
+function buildEffectiveBoss(
+  activeBossId: string,
+  bossOverrides: BossConfigOverrides,
+  bossImmunities: BossImmunity[],
+  catalog: GameCatalog,
+): BossDef {
+  const baseBoss =
+    catalog.bosses.find((b) => b.id === activeBossId) ?? catalog.bosses[0];
+  const mult = DIFFICULTY_PRESSURE_MULT[bossOverrides.difficultyTier] ?? 1;
+  return {
+    ...baseBoss,
+    element: baseBoss.requiredCounterElement
+      ? baseBoss.element
+      : (bossOverrides.element ?? baseBoss.element),
+    durationSec: bossOverrides.durationSec ?? baseBoss.durationSec,
+    dpsPressure: Math.round(baseBoss.dpsPressure * mult),
+    immunities:
+      bossImmunities.length > 0
+        ? Array.from(new Set([...(baseBoss.immunities ?? []), ...bossImmunities]))
+        : baseBoss.immunities,
+  };
+}
+
 function loadInitialState(): PersistedState {
+  const starterSquad = JSON.parse(JSON.stringify(DEFAULT_STARTER_SQUAD)) as SquadLoadout;
   const defaultState: PersistedState = {
-    version: 1,
-    squad: JSON.parse(JSON.stringify(DEFAULT_STARTER_SQUAD)) as SquadLoadout,
+    version: 2,
+    squad: starterSquad,
     savedPresets: [JSON.parse(JSON.stringify(DEFAULT_STARTER_SQUAD)) as SquadLoadout],
     activeBossId: DEFAULT_CATALOG.bosses[0].id,
     bossOverrides: { difficultyTier: 'Abyss' },
     customEntities: EMPTY_CUSTOM,
+    ownedRoster: createDefaultOwnedRoster(starterSquad),
+    accountBuffs: DEFAULT_ACCOUNT_BUFFS,
+    bossImmunities: [],
   };
 
   try {
@@ -449,27 +637,35 @@ function loadInitialState(): PersistedState {
       mergedCat,
     );
 
+    const ownedRoster = sanitizeOwnedRoster(
+      parsed.ownedRoster,
+      squad,
+      savedPresets,
+      mergedCat,
+    );
+    const accountBuffs = sanitizeAccountBuffs(parsed.accountBuffs, mergedCat);
+    const bossImmunities = sanitizeBossImmunities(parsed.bossImmunities);
+
     return {
-      version: 1,
+      version: 2,
       squad,
       savedPresets,
       activeBossId,
       bossOverrides,
       customEntities,
+      ownedRoster,
+      accountBuffs,
+      bossImmunities,
     };
   } catch {
     return defaultState;
   }
 }
 
-const DIFFICULTY_PRESSURE_MULT: Record<BossConfigOverrides['difficultyTier'], number> = {
-  Normal: 0.65,
-  Nightmare: 0.9,
-  Abyss: 1.15,
-};
-
 export function useAppStore() {
   const [state, setState] = useState<PersistedState>(loadInitialState);
+  const [lastAutoBuildResult, setLastAutoBuildResult] =
+    useState<AutoBuildResult | null>(null);
 
   useEffect(() => {
     try {
@@ -484,18 +680,16 @@ export function useAppStore() {
     [state.customEntities],
   );
 
-  const activeBoss: BossDef = useMemo(() => {
-    const baseBoss =
-      effectiveCatalog.bosses.find((b) => b.id === state.activeBossId) ??
-      effectiveCatalog.bosses[0];
-    const mult = DIFFICULTY_PRESSURE_MULT[state.bossOverrides.difficultyTier] ?? 1;
-    return {
-      ...baseBoss,
-      element: state.bossOverrides.element ?? baseBoss.element,
-      durationSec: state.bossOverrides.durationSec ?? baseBoss.durationSec,
-      dpsPressure: Math.round(baseBoss.dpsPressure * mult),
-    };
-  }, [effectiveCatalog.bosses, state.activeBossId, state.bossOverrides]);
+  const activeBoss: BossDef = useMemo(
+    () =>
+      buildEffectiveBoss(
+        state.activeBossId,
+        state.bossOverrides,
+        state.bossImmunities,
+        effectiveCatalog,
+      ),
+    [effectiveCatalog, state.activeBossId, state.bossImmunities, state.bossOverrides],
+  );
 
   const setSquadName = useCallback((name: string) => {
     setState((prev) => ({
@@ -518,7 +712,6 @@ export function useAppStore() {
 
         const nextRaw: EquippedHeroSlot = { ...cur, ...patch };
         if ('heroId' in patch && patch.heroId !== cur.heroId) {
-          // If the chosen hero already sits in another slot, clear that other slot so unique-hero rule holds
           if (patch.heroId) {
             for (let i = 0; i < 4; i++) {
               if (i !== heroIndex && nextHeroes[i].heroId === patch.heroId) {
@@ -556,16 +749,36 @@ export function useAppStore() {
     [],
   );
 
+  const swapHeroSlots = useCallback((idxA: number, idxB: number) => {
+    if (idxA === idxB || idxA < 0 || idxA > 3 || idxB < 0 || idxB > 3) return;
+    setState((prev) => {
+      const nextHeroes = [...prev.squad.heroes] as SquadLoadout['heroes'];
+      const temp = nextHeroes[idxA];
+      nextHeroes[idxA] = nextHeroes[idxB];
+      nextHeroes[idxB] = temp;
+      return {
+        ...prev,
+        squad: { ...prev.squad, heroes: nextHeroes },
+      };
+    });
+  }, []);
+
   const updateHeroGear = useCallback(
     (heroIndex: number, gearIndex: 0 | 1, nextGear: EquippedGear | null) => {
       setState((prev) => {
         const cat = mergeCatalog(DEFAULT_CATALOG, prev.customEntities);
         const cur = prev.squad.heroes[heroIndex];
         if (!cur) return prev;
+        const otherIndex: 0 | 1 = gearIndex === 0 ? 1 : 0;
         const nextPair: [EquippedGear | null, EquippedGear | null] = [
           cur.gear[0],
           cur.gear[1],
         ];
+        // Update 3.2 rule: swap/clear if other slot on the same hero already holds the same gearId
+        if (nextGear && nextPair[otherIndex]?.gearId === nextGear.gearId) {
+          nextPair[otherIndex] =
+            cur.gear[gearIndex]?.gearId === nextGear.gearId ? null : cur.gear[gearIndex];
+        }
         nextPair[gearIndex] = nextGear;
         const nextHeroes = [...prev.squad.heroes] as SquadLoadout['heroes'];
         nextHeroes[heroIndex] = { ...cur, gear: nextPair };
@@ -589,8 +802,14 @@ export function useAppStore() {
         const nextSquad = JSON.parse(JSON.stringify(prev.squad)) as SquadLoadout;
 
         if (target.kind === 'gear') {
-          const prevEq = nextSquad.heroes[target.heroIndex]?.gear[target.gearIndex];
-          nextSquad.heroes[target.heroIndex].gear[target.gearIndex] = entityId
+          const heroSlot = nextSquad.heroes[target.heroIndex];
+          const prevEq = heroSlot?.gear[target.gearIndex] ?? null;
+          const otherIdx: 0 | 1 = target.gearIndex === 0 ? 1 : 0;
+          if (entityId && heroSlot.gear[otherIdx]?.gearId === entityId) {
+            heroSlot.gear[otherIdx] =
+              prevEq && prevEq.gearId !== entityId ? prevEq : null;
+          }
+          heroSlot.gear[target.gearIndex] = entityId
             ? {
                 gearId: entityId,
                 rollGrade: opts?.rollGrade ?? prevEq?.rollGrade ?? 'A',
@@ -661,6 +880,259 @@ export function useAppStore() {
     });
   }, []);
 
+  const updateAccountBuffs = useCallback((patch: Partial<AccountBuffs>) => {
+    setState((prev) => {
+      const cat = mergeCatalog(DEFAULT_CATALOG, prev.customEntities);
+      return {
+        ...prev,
+        accountBuffs: sanitizeAccountBuffs(
+          { ...prev.accountBuffs, ...patch },
+          cat,
+        ),
+      };
+    });
+  }, []);
+
+  const toggleBossImmunity = useCallback((imm: BossImmunity) => {
+    if (!VALID_IMMUNITIES.has(imm)) return;
+    setState((prev) => {
+      const exists = prev.bossImmunities.includes(imm);
+      const bossImmunities = exists
+        ? prev.bossImmunities.filter((x) => x !== imm)
+        : [...prev.bossImmunities, imm];
+      return { ...prev, bossImmunities };
+    });
+  }, []);
+
+  // OwnedRoster management actions
+  const toggleOwnedHero = useCallback((heroId: string) => {
+    setState((prev) => {
+      const cat = mergeCatalog(DEFAULT_CATALOG, prev.customEntities);
+      const def = cat.heroes.find((h) => h.id === heroId);
+      if (!def) return prev;
+      const cur = prev.ownedRoster.heroes[heroId];
+      const nextOwned = !cur?.owned;
+      return {
+        ...prev,
+        ownedRoster: {
+          ...prev.ownedRoster,
+          heroes: {
+            ...prev.ownedRoster.heroes,
+            [heroId]: {
+              owned: nextOwned,
+              awakened: nextOwned
+                ? Boolean(cur?.awakened ?? (def.rarity === 'Rare' || def.rarity === 'Epic'))
+                : false,
+            },
+          },
+        },
+      };
+    });
+  }, []);
+
+  const toggleOwnedHeroAwakened = useCallback((heroId: string) => {
+    setState((prev) => {
+      const cat = mergeCatalog(DEFAULT_CATALOG, prev.customEntities);
+      const def = cat.heroes.find((h) => h.id === heroId);
+      if (!def || !def.canAwaken) return prev;
+      const cur = prev.ownedRoster.heroes[heroId];
+      return {
+        ...prev,
+        ownedRoster: {
+          ...prev.ownedRoster,
+          heroes: {
+            ...prev.ownedRoster.heroes,
+            [heroId]: {
+              owned: true,
+              awakened: !cur?.awakened,
+            },
+          },
+        },
+      };
+    });
+  }, []);
+
+  const bulkSetOwnedHeroes = useCallback(
+    (mode: 'f2p_rare_leg' | 'all' | 'clear_except_squad' | 'none') => {
+      setState((prev) => {
+        const cat = mergeCatalog(DEFAULT_CATALOG, prev.customEntities);
+        const heroes: OwnedRoster['heroes'] = {};
+        if (mode === 'all') {
+          for (const h of cat.heroes) {
+            heroes[h.id] = { owned: true, awakened: h.canAwaken };
+          }
+        } else if (mode === 'f2p_rare_leg') {
+          for (const h of cat.heroes) {
+            if (h.rarity === 'Rare' || h.rarity === 'Epic' || h.rarity === 'Legendary' || h.id === 'krampus') {
+              heroes[h.id] = { owned: true, awakened: h.canAwaken };
+            }
+          }
+          for (const slot of prev.squad.heroes) {
+            if (slot.heroId) {
+              heroes[slot.heroId] = { owned: true, awakened: slot.awakened };
+            }
+          }
+        } else if (mode === 'clear_except_squad') {
+          for (const slot of prev.squad.heroes) {
+            if (slot.heroId) {
+              heroes[slot.heroId] = { owned: true, awakened: slot.awakened };
+            }
+          }
+        }
+        return {
+          ...prev,
+          ownedRoster: {
+            ...prev.ownedRoster,
+            heroes,
+          },
+        };
+      });
+    },
+    [],
+  );
+
+  const setOwnedGearCopies = useCallback((gearId: string, copies: number) => {
+    setState((prev) => {
+      const clamped = Math.max(0, Math.min(4, Math.round(copies)));
+      const nextCopies = { ...prev.ownedRoster.gearCopies };
+      if (clamped <= 0) {
+        delete nextCopies[gearId];
+      } else {
+        nextCopies[gearId] = clamped;
+      }
+      return {
+        ...prev,
+        ownedRoster: {
+          ...prev.ownedRoster,
+          gearCopies: nextCopies,
+        },
+      };
+    });
+  }, []);
+
+  const toggleOwnedPet = useCallback((petId: string) => {
+    setState((prev) => {
+      const nextPets = { ...prev.ownedRoster.ownedPets };
+      if (nextPets[petId]) delete nextPets[petId];
+      else nextPets[petId] = true;
+      return {
+        ...prev,
+        ownedRoster: {
+          ...prev.ownedRoster,
+          ownedPets: nextPets,
+        },
+      };
+    });
+  }, []);
+
+  const toggleOwnedAmulet = useCallback((amuletId: string) => {
+    setState((prev) => {
+      const nextAmulets = { ...prev.ownedRoster.ownedAmulets };
+      if (nextAmulets[amuletId]) delete nextAmulets[amuletId];
+      else nextAmulets[amuletId] = true;
+      return {
+        ...prev,
+        ownedRoster: {
+          ...prev.ownedRoster,
+          ownedAmulets: nextAmulets,
+        },
+      };
+    });
+  }, []);
+
+  const updateRosterOptions = useCallback(
+    (
+      patch: Partial<
+        Pick<
+          OwnedRoster,
+          | 'sandboxUnlimitedGear'
+          | 'targetCrestTier'
+          | 'defaultGearGrade'
+          | 'defaultGearLevel'
+        >
+      >,
+    ) => {
+      setState((prev) => ({
+        ...prev,
+        ownedRoster: sanitizeOwnedRoster(
+          { ...prev.ownedRoster, ...patch },
+          prev.squad,
+          prev.savedPresets,
+          mergeCatalog(DEFAULT_CATALOG, prev.customEntities),
+        ),
+      }));
+    },
+    [],
+  );
+
+  const runAutoBuildTeam = useCallback((): AutoBuildResult => {
+    const res = autoBuildBestTeam(
+      state.ownedRoster,
+      activeBoss,
+      effectiveCatalog,
+      state.accountBuffs,
+    );
+    setLastAutoBuildResult(res);
+    setState((prev) => ({
+      ...prev,
+      squad: sanitizeSquadAgainstCatalog(res.squad, effectiveCatalog),
+    }));
+    return res;
+  }, [activeBoss, effectiveCatalog, state.accountBuffs, state.ownedRoster]);
+
+  const applyBlueprint = useCallback((blueprintId: string) => {
+    setState((prev) => {
+      const cat = mergeCatalog(DEFAULT_CATALOG, prev.customEntities);
+      const bp = (cat.blueprints ?? []).find((b) => b.id === blueprintId);
+      if (!bp) return prev;
+
+      const heroes = bp.heroIds.map((hid, idx) => {
+        const hDef = cat.heroes.find((h) => h.id === hid);
+        const isAwk = Boolean(hDef?.canAwaken && bp.awakenedFlags[idx]);
+        return {
+          heroId: hid,
+          level: isAwk ? 80 : 60,
+          awakened: isAwk,
+          limitBreak: 1,
+          gear: [
+            { gearId: bp.gearPairs[idx][0], rollGrade: 'A' as RollGrade, upgradeLevel: 6 },
+            { gearId: bp.gearPairs[idx][1], rollGrade: 'A' as RollGrade, upgradeLevel: 6 },
+          ] as [EquippedGear | null, EquippedGear | null],
+          crestId: bp.crestIds[idx],
+        };
+      }) as SquadLoadout['heroes'];
+
+      const rawSquad: SquadLoadout = {
+        id: `blueprint-${bp.id}`,
+        name: bp.titleUa,
+        heroes,
+        pet: {
+          petId: bp.petId,
+          rollPercent: 112,
+          stars: 2,
+          shiny: false,
+          amulet: bp.amuletId
+            ? { amuletId: bp.amuletId, rollGrade: 'A' }
+            : null,
+        },
+      };
+
+      const cleanSquad = sanitizeSquadAgainstCatalog(rawSquad, cat);
+      const nextBossId = cat.bosses.some((b) => b.id === bp.bossId)
+        ? bp.bossId
+        : prev.activeBossId;
+
+      return {
+        ...prev,
+        squad: cleanSquad,
+        activeBossId: nextBossId,
+        bossOverrides: {
+          difficultyTier: prev.bossOverrides.difficultyTier,
+        },
+      };
+    });
+  }, []);
+
   const saveCurrentAsPreset = useCallback((name: string) => {
     setState((prev) => {
       const trimmed = name.trim() || prev.squad.name || 'Новий пресет';
@@ -710,6 +1182,13 @@ export function useAppStore() {
         ...prev.customEntities,
         gear: mergeById(prev.customEntities.gear, [{ ...item, isCustom: true }]),
       },
+      ownedRoster: {
+        ...prev.ownedRoster,
+        gearCopies: {
+          ...prev.ownedRoster.gearCopies,
+          [item.id]: Math.max(1, prev.ownedRoster.gearCopies[item.id] ?? 1),
+        },
+      },
     }));
   }, []);
 
@@ -720,6 +1199,13 @@ export function useAppStore() {
       customEntities: {
         ...prev.customEntities,
         heroes: mergeById(prev.customEntities.heroes, [{ ...item, isCustom: true }]),
+      },
+      ownedRoster: {
+        ...prev.ownedRoster,
+        heroes: {
+          ...prev.ownedRoster.heroes,
+          [item.id]: { owned: true, awakened: item.canAwaken },
+        },
       },
     }));
   }, []);
@@ -743,6 +1229,10 @@ export function useAppStore() {
         ...prev.customEntities,
         pets: mergeById(prev.customEntities.pets, [{ ...item, isCustom: true }]),
       },
+      ownedRoster: {
+        ...prev.ownedRoster,
+        ownedPets: { ...prev.ownedRoster.ownedPets, [item.id]: true },
+      },
     }));
   }, []);
 
@@ -755,6 +1245,10 @@ export function useAppStore() {
         petAmulets: mergeById(prev.customEntities.petAmulets, [
           { ...item, isCustom: true },
         ]),
+      },
+      ownedRoster: {
+        ...prev.ownedRoster,
+        ownedAmulets: { ...prev.ownedRoster.ownedAmulets, [item.id]: true },
       },
     }));
   }, []);
@@ -786,13 +1280,27 @@ export function useAppStore() {
             parsed.bossOverrides ?? prev.bossOverrides,
             mergedCat,
           );
+          const ownedRoster = parsed.ownedRoster
+            ? sanitizeOwnedRoster(parsed.ownedRoster, squad, savedPresets, mergedCat)
+            : sanitizeOwnedRoster(prev.ownedRoster, squad, savedPresets, mergedCat);
+          const accountBuffs = parsed.accountBuffs
+            ? sanitizeAccountBuffs(parsed.accountBuffs, mergedCat)
+            : prev.accountBuffs;
+          const bossImmunities = parsed.bossImmunities
+            ? sanitizeBossImmunities(parsed.bossImmunities)
+            : prev.bossImmunities;
+
           return {
             ...prev,
+            version: 2,
             squad,
             savedPresets,
             activeBossId,
             bossOverrides,
             customEntities,
+            ownedRoster,
+            accountBuffs,
+            bossImmunities,
           };
         });
         return { ok: true };
@@ -812,15 +1320,31 @@ export function useAppStore() {
     activeBossId: state.activeBossId,
     activeBoss,
     bossOverrides: state.bossOverrides,
+    bossImmunities: state.bossImmunities,
+    accountBuffs: state.accountBuffs,
+    ownedRoster: state.ownedRoster,
+    lastAutoBuildResult,
     customEntities: state.customEntities,
     effectiveCatalog,
     setSquadName,
     updateHeroSlot,
+    swapHeroSlots,
     updateHeroGear,
     equipSlotEntity,
     updatePet,
     selectBoss,
     updateBossOverrides,
+    updateAccountBuffs,
+    toggleBossImmunity,
+    toggleOwnedHero,
+    toggleOwnedHeroAwakened,
+    bulkSetOwnedHeroes,
+    setOwnedGearCopies,
+    toggleOwnedPet,
+    toggleOwnedAmulet,
+    updateRosterOptions,
+    runAutoBuildTeam,
+    applyBlueprint,
     saveCurrentAsPreset,
     loadPreset,
     deletePreset,

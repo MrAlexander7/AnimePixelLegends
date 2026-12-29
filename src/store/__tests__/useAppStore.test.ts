@@ -167,4 +167,133 @@ describe('useAppStore & sanitizeSquadAgainstCatalog', () => {
     expect(soulKingSlots).toHaveLength(1);
     expect(result.current.squad.heroes[2].heroId).toBe('soul-king');
   });
+
+  it('migrates legacy v1 localStorage state without ownedRoster, deduplicates illegal same-hero gear, and seeds ownedRoster (Review Focus #4)', () => {
+    const legacyV1Payload = {
+      version: 1,
+      squad: {
+        id: 'legacy-v1',
+        name: 'Legacy v1 Save',
+        heroes: [
+          {
+            heroId: 'pure-white-devil',
+            level: 80,
+            awakened: true,
+            limitBreak: 1,
+            gear: [
+              { gearId: 'abyssal-carapace', rollGrade: 'S', upgradeLevel: 8 },
+              { gearId: 'palehorn-helm', rollGrade: 'A', upgradeLevel: 6 },
+            ],
+            crestId: 'eternal-dragon',
+          },
+          {
+            heroId: 'crimson-lioness',
+            level: 60,
+            awakened: false,
+            limitBreak: 0,
+            gear: [
+              { gearId: 'hellfire-fang', rollGrade: 'S', upgradeLevel: 8 },
+              { gearId: 'hellfire-fang', rollGrade: 'A', upgradeLevel: 6 },
+            ],
+            crestId: 'drums-of-liberation',
+          },
+          { heroId: null, level: 60, awakened: false, limitBreak: 0, gear: [null, null], crestId: null },
+          { heroId: null, level: 60, awakened: false, limitBreak: 0, gear: [null, null], crestId: null },
+        ],
+        pet: {
+          petId: 'ten-tails',
+          rollPercent: 115,
+          stars: 3,
+          shiny: false,
+          amulet: { amuletId: 'beast-chakra-amulet', rollGrade: 'S' },
+        },
+      },
+      savedPresets: [],
+      activeBossId: 'siege-golem-raid',
+      bossOverrides: { difficultyTier: 'Nightmare' },
+      customEntities: { heroes: [], gear: [], crests: [], pets: [], petAmulets: [] },
+    };
+
+    window.localStorage.setItem('apl_optimizer_state_v1', JSON.stringify(legacyV1Payload));
+
+    const { result } = renderHook(() => useAppStore());
+    expect(result.current.squad.name).toBe('Legacy v1 Save');
+    // Illegal duplicate second Hellfire Fang on Crimson Lioness was cleared
+    expect(result.current.squad.heroes[1].gear[0]?.gearId).toBe('hellfire-fang');
+    expect(result.current.squad.heroes[1].gear[1]).toBeNull();
+    // OwnedRoster was seeded from equipped entities
+    expect(result.current.ownedRoster.heroes['pure-white-devil']?.owned).toBe(true);
+    expect(result.current.ownedRoster.heroes['crimson-lioness']?.owned).toBe(true);
+    expect(result.current.ownedRoster.gearCopies['hellfire-fang']).toBeGreaterThanOrEqual(1);
+    expect(result.current.ownedRoster.ownedPets['ten-tails']).toBe(true);
+    expect(result.current.ownedRoster.ownedAmulets['beast-chakra-amulet']).toBe(true);
+  });
+
+  it('prevents same-hero duplicate gear on equip, swaps Front/Back slots, applies blueprints, and runs 1-click AutoBuild', () => {
+    const { result } = renderHook(() => useAppStore());
+
+    // Equipping the same gearId into slot 1 when slot 0 already holds it prevents duplication
+    const slot0GearId = result.current.squad.heroes[0].gear[0]!.gearId;
+    act(() => {
+      result.current.equipSlotEntity({ kind: 'gear', heroIndex: 0, gearIndex: 1 }, slot0GearId);
+    });
+    const g0After = result.current.squad.heroes[0].gear[0]?.gearId;
+    const g1After = result.current.squad.heroes[0].gear[1]?.gearId;
+    expect(Boolean(g0After && g1After && g0After === g1After)).toBe(false);
+
+    // Swap Front Slot 0 and Back Slot 3
+    const frontHeroBefore = result.current.squad.heroes[0].heroId;
+    const backHeroBefore = result.current.squad.heroes[3].heroId;
+    act(() => {
+      result.current.swapHeroSlots(0, 3);
+    });
+    expect(result.current.squad.heroes[0].heroId).toBe(backHeroBefore);
+    expect(result.current.squad.heroes[3].heroId).toBe(frontHeroBefore);
+
+    // Apply Dec 26 blueprint & toggle AccountBuffs + BossImmunity
+    act(() => {
+      result.current.applyBlueprint('bp-dec26-masks-and-reapers');
+      result.current.updateAccountBuffs({
+        kitchenFoodId: 'ichiraku-chakra-ramen',
+        guildSkillTier: 'Max',
+      });
+      result.current.toggleBossImmunity('Bleed');
+    });
+    expect(result.current.squad.heroes.map((h) => h.heroId)).toContain('masked-sovereign');
+    expect(result.current.accountBuffs.kitchenFoodId).toBe('ichiraku-chakra-ramen');
+    expect(result.current.accountBuffs.guildSkillTier).toBe('Max');
+    expect(result.current.activeBoss.immunities).toContain('Bleed');
+
+    // Clear box and enable only Siblings' Bond + Shield Guardian + Hairpin Healer, then run 1-click AutoBuild
+    act(() => {
+      result.current.bulkSetOwnedHeroes('clear_except_squad');
+    });
+    act(() => {
+      for (const h of result.current.effectiveCatalog.heroes) {
+        if (result.current.ownedRoster.heroes[h.id]?.owned) {
+          result.current.toggleOwnedHero(h.id);
+        }
+      }
+      for (const hid of [
+        'shield-guardian',
+        'checkered-swordsman',
+        'bamboo-demon-girl',
+        'hairpin-healer',
+      ]) {
+        result.current.toggleOwnedHero(hid);
+        result.current.toggleOwnedHeroAwakened(hid);
+      }
+    });
+
+    act(() => {
+      const autoRes = result.current.runAutoBuildTeam();
+      expect(autoRes.evaluation.activeTeamUps.map((t) => t.id)).toContain('siblings-bond');
+    });
+    const builtHeroIds = result.current.squad.heroes
+      .map((h) => h.heroId)
+      .filter((x): x is string => Boolean(x));
+    expect(builtHeroIds.sort()).toEqual(
+      ['bamboo-demon-girl', 'checkered-swordsman', 'hairpin-healer', 'shield-guardian'].sort(),
+    );
+  });
 });
