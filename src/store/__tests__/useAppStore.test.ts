@@ -255,13 +255,13 @@ describe('useAppStore & sanitizeSquadAgainstCatalog', () => {
     act(() => {
       result.current.applyBlueprint('bp-dec26-masks-and-reapers');
       result.current.updateAccountBuffs({
-        kitchenFoodId: 'ichiraku-chakra-ramen',
+        kitchenFoodId: 'cosmic-parfait',
         guildSkillTier: 'Max',
       });
       result.current.toggleBossImmunity('Bleed');
     });
     expect(result.current.squad.heroes.map((h) => h.heroId)).toContain('masked-sovereign');
-    expect(result.current.accountBuffs.kitchenFoodId).toBe('ichiraku-chakra-ramen');
+    expect(result.current.accountBuffs.kitchenFoodId).toBe('cosmic-parfait');
     expect(result.current.accountBuffs.guildSkillTier).toBe('Max');
     expect(result.current.activeBoss.immunities).toContain('Bleed');
 
@@ -394,5 +394,54 @@ describe('useAppStore & sanitizeSquadAgainstCatalog', () => {
     expect(nightmareEval.teamSustainedDps).toBeGreaterThan(abyssEval.teamSustainedDps);
     expect(normalEval.frontlineSafetyMult).toBeGreaterThan(abyssEval.frontlineSafetyMult * 1.5);
     expect(normalEval.estimatedKillTimeSec!).toBeLessThan(abyssEval.estimatedKillTimeSec!);
+  });
+
+  it('seamlessly migrates legacy saved gear and food IDs to canonical Update 5 English item IDs', () => {
+    const { result } = renderHook(() => useAppStore());
+
+    const legacyJson = JSON.stringify({
+      version: 2,
+      squad: {
+        id: 'legacy-save',
+        name: 'Старе збереження',
+        heroes: [
+          {
+            heroId: 'pure-white-devil',
+            level: 80,
+            awakened: true,
+            limitBreak: 1,
+            gear: [
+              { gearId: 'owl-empress-feather-cloak', rollGrade: 'S', upgradeLevel: 8 },
+              { gearId: 'palehorn-helm', rollGrade: 'A', upgradeLevel: 6 },
+            ],
+            crestId: 'eternal-dragon',
+          },
+          {
+            heroId: 'krampus',
+            level: 60,
+            awakened: false,
+            limitBreak: 0,
+            gear: [{ gearId: 'owl-empress-soul-lantern', rollGrade: 'S', upgradeLevel: 7 }, null],
+            crestId: 'frozen-soul',
+          },
+          { heroId: null, level: 60, awakened: false, limitBreak: 0, gear: [null, null], crestId: null },
+          { heroId: null, level: 60, awakened: false, limitBreak: 0, gear: [null, null], crestId: null },
+        ],
+        pet: { petId: 'ten-tails', rollPercent: 100, stars: 0, shiny: false, amulet: null },
+      },
+      savedPresets: [],
+      activeBossId: 'owl-empress-raid',
+      bossOverrides: { difficultyTier: 'Abyss' },
+      customEntities: { heroes: [], gear: [], crests: [], pets: [], petAmulets: [] },
+      accountBuffs: { kitchenFoodId: 'ichiraku-chakra-ramen', guildSkillTier: 'Mid' },
+    });
+
+    act(() => {
+      expect(result.current.importStateJson(legacyJson).ok).toBe(true);
+    });
+
+    expect(result.current.squad.heroes[0].gear[0]?.gearId).toBe('crystal-cloak');
+    expect(result.current.squad.heroes[1].gear[0]?.gearId).toBe('high-shaman-crown');
+    expect(result.current.accountBuffs.kitchenFoodId).toBe('ramen');
   });
 });

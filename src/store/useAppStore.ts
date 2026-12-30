@@ -95,6 +95,24 @@ const DEFAULT_ACCOUNT_BUFFS: AccountBuffs = {
   guildSkillTier: 'None',
 };
 
+const LEGACY_GEAR_ID_MAP: Record<string, string> = {
+  'owl-empress-feather-cloak': 'crystal-cloak',
+  'owl-empress-soul-lantern': 'high-shaman-crown',
+};
+
+const LEGACY_FOOD_ID_MAP: Record<string, string> = {
+  'ichiraku-chakra-ramen': 'ramen',
+  'pirate-king-meat-feast': 'cosmic-parfait',
+  'cursed-chili-curry': 'fire-curry',
+  'abyssal-shell-stew': 'dragon-bun',
+  'wind-spirit-herbal-tea': 'celestial-shaved-ice',
+  'golden-emperor-dumplings': 'dragon-bun',
+  'wisteria-nectar-mochi': 'ramen',
+  'hunter-lightning-skewer': 'meat-on-bone',
+  'pixelmas-gingerbread': 'deluxe-sushi',
+  'adventurer-onigiri': 'onigiri',
+};
+
 const DIFFICULTY_PROFILE: Record<
   BossConfigOverrides['difficultyTier'],
   {
@@ -323,7 +341,8 @@ function sanitizeEquippedGear(
 ): EquippedGear | null {
   if (!raw || typeof raw !== 'object') return null;
   const obj = raw as Record<string, unknown>;
-  const gearId = typeof obj.gearId === 'string' ? obj.gearId : '';
+  const rawGearId = typeof obj.gearId === 'string' ? obj.gearId : '';
+  const gearId = LEGACY_GEAR_ID_MAP[rawGearId] ?? rawGearId;
   if (!gearIds.has(gearId)) return null;
 
   const rollGrade: RollGrade = VALID_GRADES.has(obj.rollGrade as RollGrade)
@@ -540,10 +559,11 @@ function sanitizeOwnedRoster(
 
   const gearCopies: Record<string, number> = {};
   if (obj.gearCopies && typeof obj.gearCopies === 'object') {
-    for (const [gid, val] of Object.entries(obj.gearCopies)) {
+    for (const [rawGid, val] of Object.entries(obj.gearCopies)) {
+      const gid = LEGACY_GEAR_ID_MAP[rawGid] ?? rawGid;
       if (gearIds.has(gid) && typeof val === 'number' && Number.isFinite(val)) {
         const clamped = Math.max(0, Math.min(4, Math.round(val)));
-        if (clamped > 0) gearCopies[gid] = clamped;
+        if (clamped > 0) gearCopies[gid] = Math.max(gearCopies[gid] ?? 0, clamped);
       }
     }
   }
@@ -589,10 +609,9 @@ function sanitizeAccountBuffs(raw: unknown, catalog: GameCatalog): AccountBuffs 
   if (!raw || typeof raw !== 'object') return DEFAULT_ACCOUNT_BUFFS;
   const obj = raw as Partial<AccountBuffs>;
   const foodIds = new Set((catalog.kitchenFoods ?? []).map((f) => f.id));
-  const kitchenFoodId =
-    typeof obj.kitchenFoodId === 'string' && foodIds.has(obj.kitchenFoodId)
-      ? obj.kitchenFoodId
-      : null;
+  const rawFoodId = typeof obj.kitchenFoodId === 'string' ? obj.kitchenFoodId : '';
+  const mappedFoodId = LEGACY_FOOD_ID_MAP[rawFoodId] ?? rawFoodId;
+  const kitchenFoodId = mappedFoodId && foodIds.has(mappedFoodId) ? mappedFoodId : null;
   const guildSkillTier = VALID_GUILD_TIERS.has(obj.guildSkillTier as GuildSkillTier)
     ? (obj.guildSkillTier as GuildSkillTier)
     : 'None';

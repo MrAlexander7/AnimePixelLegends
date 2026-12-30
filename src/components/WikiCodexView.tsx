@@ -548,6 +548,9 @@ export function WikiCodexView({
                     <h3 className={`text-sm font-semibold ${RARITY_TEXT_COLOR[h.rarity]}`}>
                       {h.name}
                     </h3>
+                    {h.legacyAlias && (
+                      <span className="text-xs text-[#9FB0C7]">({h.legacyAlias})</span>
+                    )}
                     {h.awakenedName && (
                       <span className="inline-flex items-center gap-1 rounded-lg bg-[#F59E0B]/15 px-2 py-0.5 text-[11px] font-semibold text-[#FCD34D]">
                         <Sparkles size={11} strokeWidth={1.5} aria-hidden="true" />
@@ -672,6 +675,11 @@ export function WikiCodexView({
                           />
                         )}
                         <span>{m?.name ?? bond.heroIds[idx]}</span>
+                        {m?.legacyAlias && (
+                          <span className="text-[11px] text-[#9FB0C7]">
+                            ({m.legacyAlias})
+                          </span>
+                        )}
                         {m?.awakenedName && (
                           <span className="text-[11px] text-[#9FB0C7]">
                             ({m.awakenedName})

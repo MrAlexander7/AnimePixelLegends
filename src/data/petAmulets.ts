@@ -3,7 +3,7 @@ import type { PetAmuletDef } from '../types/game';
 export const PET_AMULETS_CATALOG: PetAmuletDef[] = [
   {
     id: 'dark-krampus-amulet',
-    name: 'Dark Krampus Amulet (Charm)',
+    name: 'Dark Krampus Charm',
     rarity: 'Secret',
     acquisitionCategory: 'Event',
     dropSourceUa: 'Krampus Raid / Pixelmas Charm Capsule або Трейд на біржі',
@@ -19,7 +19,7 @@ export const PET_AMULETS_CATALOG: PetAmuletDef[] = [
   },
   {
     id: 'frost-crystal-sovereign-amulet',
-    name: 'Frost Crystal Sovereign Amulet',
+    name: 'Frost Crystal Charm',
     rarity: 'Secret',
     acquisitionCategory: 'Event',
     dropSourceUa: 'Frost Crystals / Зимовий івент або Трейд',
@@ -35,7 +35,7 @@ export const PET_AMULETS_CATALOG: PetAmuletDef[] = [
   },
   {
     id: 'golden-sky-pet-amulet',
-    name: 'Golden Sky Emperor Amulet',
+    name: 'Golden Sky Charm',
     rarity: 'Secret',
     acquisitionCategory: 'SecretBoss',
     dropSourceUa: 'Golden Sky Emperor / Колекційні нагороди / Трейд',
@@ -51,7 +51,7 @@ export const PET_AMULETS_CATALOG: PetAmuletDef[] = [
   },
   {
     id: 'reaper-soul-pet-charm',
-    name: 'Reaper Soul Amulet (Charm)',
+    name: 'Reaper Soul Charm',
     rarity: 'Mythic',
     acquisitionCategory: 'Event',
     dropSourceUa: 'Guild Reaper Season / Pet Capsule Tokens (Рейди та Infinite)',
@@ -67,7 +67,7 @@ export const PET_AMULETS_CATALOG: PetAmuletDef[] = [
   },
   {
     id: 'beast-chakra-amulet',
-    name: 'Beast Chakra Amulet',
+    name: 'Beast Chakra Charm',
     rarity: 'Mythic',
     acquisitionCategory: 'Raid',
     dropSourceUa: 'Boss Rush / Tailed Beast Колекція та Pet Capsule Tokens',
@@ -82,7 +82,7 @@ export const PET_AMULETS_CATALOG: PetAmuletDef[] = [
   },
   {
     id: 'owl-feather-pet-amulet',
-    name: 'Owl Empress Feather Amulet',
+    name: 'Owl Empress Charm',
     rarity: 'Mythic',
     acquisitionCategory: 'Raid',
     dropSourceUa: 'Owl Empress Raid / Обмін Pet Capsule Tokens',
@@ -113,7 +113,7 @@ export const PET_AMULETS_CATALOG: PetAmuletDef[] = [
   },
   {
     id: 'mythic-pet-skin-charm',
-    name: 'Mythic Pet Skin / Charm (+8%)',
+    name: 'Mythic Pet Charm (+8%)',
     rarity: 'Mythic',
     acquisitionCategory: 'Raid',
     dropSourceUa: 'Капсули за Pet Capsule Tokens (падають у Рейдах та Infinite Mode)',
@@ -128,7 +128,7 @@ export const PET_AMULETS_CATALOG: PetAmuletDef[] = [
   },
   {
     id: 'santa-saw-charm',
-    name: 'Santa Saw Pet Charm (+6%)',
+    name: 'Santa Saw Pup Charm (+6%)',
     rarity: 'Legendary',
     acquisitionCategory: 'Event',
     dropSourceUa: 'Pixelmas Charm Capsule / Трейд',

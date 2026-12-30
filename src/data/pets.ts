@@ -133,8 +133,8 @@ export const PETS_CATALOG: PetDef[] = [
     role: 'DPS',
     tier: 'S',
     acquisitionCategory: 'Event',
-    eggSourceUa: 'Guild Reaper Season Pass (30-рівневий пропуск гільдії) / Трейд',
-    dropChanceNoteUa: 'Сезонна нагорода гільдії',
+    eggSourceUa: 'Guild Shop (1,750 Guild Tokens — Сезон Reaper 26.12) / Трейд',
+    dropChanceNoteUa: 'Гарантована покупка за 1,750 Guild Tokens',
     teamBuffs: {
       atkPct: 19,
       bossDmgPct: 14,
@@ -388,7 +388,7 @@ export const PETS_CATALOG: PetDef[] = [
   {
     id: 'sky-cat',
     name: 'Sky Cat',
-    rarity: 'Epic',
+    rarity: 'Rare',
     role: 'Support',
     tier: 'C',
     acquisitionCategory: 'Egg',

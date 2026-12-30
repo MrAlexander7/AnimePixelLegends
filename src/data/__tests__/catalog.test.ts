@@ -51,8 +51,92 @@ describe('DEFAULT_CATALOG v2.0 integrity (108+ Heroes, 26 Team-Ups, 115+ Gear, A
 
     const maskAndMaker = DEFAULT_CATALOG.teamUps.find((t) => t.id === 'mask-and-maker');
     expect(maskAndMaker).toBeDefined();
-    expect(maskAndMaker!.heroIds).toContain('masked-sovereign');
-    expect(maskAndMaker!.heroIds).toContain('mask-maker');
+    expect(maskAndMaker!.heroIds).toEqual(['twilight-wing', 'mask-maker']);
+    expect(maskAndMaker!.heroIds).not.toContain('masked-sovereign');
+    expect(maskAndMaker!.bonusStats).toEqual({
+      atkPct: 10,
+      critChancePct: 10,
+      specialDmgPct: 10,
+    });
+    expect(maskAndMaker!.waveStartEffect).toEqual({
+      type: 'ArmorBreak',
+      valuePct: 25,
+      durationSec: 8,
+    });
+  });
+
+  it('uses canonical in-game English names for Heroes, Awakened forms, Gear, Kitchen Foods, Pet Charms, and Bosses', () => {
+    const heroById = new Map(DEFAULT_CATALOG.heroes.map((h) => [h.id, h]));
+
+    expect(heroById.get('twilight-wing')?.awakenedName).toBe('Twilight Stormwing');
+    expect(heroById.get('twilight-wing')?.element).toBe('Fire');
+    expect(heroById.get('mask-maker')?.awakenedName).toBe('Grinning Mask Maker');
+    expect(heroById.get('mask-maker')?.role).toBe('DPS');
+    expect(heroById.get('dragonfire-brawler')?.awakenedName).toBe('Dragonfire Demon');
+    expect(heroById.get('stitched-scythemaster')?.element).toBe('Nature');
+    expect(heroById.get('crescent-gourmet')?.awakenedName).toBe('Grand Gourmet');
+    expect(heroById.get('crescent-gourmet')?.element).toBe('Nature');
+    expect(heroById.get('pale-lancer')?.awakenedName).toBe('Pale Storm Lancer');
+    expect(heroById.get('silent-raven')?.awakenedName).toBe('Thunder Raven');
+    expect(heroById.get('violet-reader')?.awakenedName).toBe('Violet Devourer');
+    expect(heroById.get('violet-reader')?.element).toBe('Water');
+    expect(heroById.get('midnight-wing')?.awakenedName).toBe('Midnight Stormwing');
+    expect(heroById.get('midnight-wing')?.element).toBe('Water');
+
+    // Update 5 Owl Empress & Reaper Season gear must use real English names (no invented placeholders)
+    const gearNames = new Set(DEFAULT_CATALOG.gear.map((g) => g.name));
+    for (const realGearName of [
+      'Mask of the Owl Empress',
+      'One-Eyed Mask',
+      'Crystal Cloak',
+      'Bladed Arm',
+      'Silver Briefcase',
+      'Bandage Wraps',
+      'Flower Shawl',
+      'High Shaman Crown',
+    ]) {
+      expect(gearNames.has(realGearName)).toBe(true);
+    }
+    expect(gearNames.has('Owl Empress Feather Cloak')).toBe(false);
+    expect(gearNames.has('Owl Empress Soul Lantern')).toBe(false);
+
+    // Every blueprint gearId, crestId, petId, and amuletId must resolve in DEFAULT_CATALOG
+    const gearIds = new Set(DEFAULT_CATALOG.gear.map((g) => g.id));
+    const crestIds = new Set(DEFAULT_CATALOG.crests.map((c) => c.id));
+    const petIds = new Set(DEFAULT_CATALOG.pets.map((p) => p.id));
+    const amuletIds = new Set(DEFAULT_CATALOG.petAmulets.map((a) => a.id));
+    for (const bp of DEFAULT_CATALOG.blueprints) {
+      for (const pair of bp.gearPairs) {
+        expect(gearIds.has(pair[0])).toBe(true);
+        expect(gearIds.has(pair[1])).toBe(true);
+      }
+      for (const cid of bp.crestIds) {
+        expect(crestIds.has(cid)).toBe(true);
+      }
+      expect(petIds.has(bp.petId)).toBe(true);
+      expect(amuletIds.has(bp.amuletId)).toBe(true);
+    }
+
+    // All 10 real Kitchen dish names
+    const foodNames = DEFAULT_CATALOG.kitchenFoods.map((f) => f.name);
+    expect(foodNames).toEqual(
+      expect.arrayContaining([
+        'Cosmic Parfait',
+        'Dragon Bun',
+        'Fire Curry',
+        'Celestial Shaved Ice',
+        'Meat on Bone',
+        'Deluxe Sushi',
+        'Ramen',
+        'Taiyaki',
+        'Dango',
+        'Onigiri',
+      ]),
+    );
+
+    // Canonical English Charm names & Update 5 Weekly Guild Boss (The Butcher)
+    expect(DEFAULT_CATALOG.petAmulets.some((a) => a.name === 'Dark Krampus Charm')).toBe(true);
+    expect(DEFAULT_CATALOG.bosses.some((b) => b.name.includes('The Butcher'))).toBe(true);
   });
 
   it('includes 115+ unique Gear items, 14 Crests, 22+ Pets, 12+ Pet Amulets, 10 Kitchen Foods, and 8+ Blueprints', () => {

@@ -18,12 +18,12 @@ describe('teamUpEngine', () => {
     expect(resDuo.perHeroWinningTeamUp['soul-king']).toBeUndefined();
 
     const resTrio = resolveSquadTeamUps(
-      ['black-leg-cook', 'masked-sovereign', 'rubber-pirate', 'three-sword-swordsman'],
+      ['black-leg-cook', 'twilight-wing', 'rubber-pirate', 'three-sword-swordsman'],
       teamUps,
     );
     expect(resTrio.activeTeamUps.map((t) => t.id)).toContain('monster-trio');
     expect(resTrio.perHeroWinningTeamUp['rubber-pirate']?.id).toBe('monster-trio');
-    // Masked Sovereign is missing Mask Maker -> nearMissSuggestions includes mask-and-maker
+    // Twilight Wing is missing Mask Maker -> nearMissSuggestions includes mask-and-maker
     const maskNearMiss = resTrio.nearMissSuggestions.find(
       (n) => n.teamUp.id === 'mask-and-maker',
     );

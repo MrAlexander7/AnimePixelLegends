@@ -36,9 +36,9 @@ describe('teamBuilderEngine', () => {
     }
     roster.gearCopies = {
       'palehorn-helm': 1,
-      'owl-empress-feather-cloak': 1,
+      'crystal-cloak': 1,
       'lanza-del-relampago': 2,
-      'owl-empress-soul-lantern': 1,
+      'high-shaman-crown': 1,
       'hexlord-staff': 1,
     };
     roster.ownedPets = { 'monkey-king': true };

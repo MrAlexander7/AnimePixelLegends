@@ -168,6 +168,7 @@ export function HeroSlotCard({
             {catalog.heroes.map((h) => (
               <option key={h.id} value={h.id}>
                 {h.name}
+                {h.legacyAlias ? ` (${h.legacyAlias})` : ''}
                 {h.awakenedName ? ` → ${h.awakenedName}` : ''} [{h.rarity} · {h.role} ·{' '}
                 {h.element}]
               </option>

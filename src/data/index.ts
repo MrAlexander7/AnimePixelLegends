@@ -64,7 +64,7 @@ export const DEFAULT_STARTER_SQUAD: SquadLoadout = {
       awakened: false,
       limitBreak: 1,
       gear: [
-        { gearId: 'owl-empress-soul-lantern', rollGrade: 'S', upgradeLevel: 7 },
+        { gearId: 'high-shaman-crown', rollGrade: 'S', upgradeLevel: 7 },
         { gearId: 'eclipse-scepter', rollGrade: 'A', upgradeLevel: 5 },
       ],
       crestId: 'twin-dragon-sovereign',
@@ -115,8 +115,8 @@ export function createDefaultOwnedRoster(squad: SquadLoadout = DEFAULT_STARTER_S
   const gearCopies: Record<string, number> = {
     'palehorn-helm': 2,
     'lanza-del-relampago': 2,
-    'owl-empress-feather-cloak': 1,
-    'owl-empress-soul-lantern': 2,
+    'crystal-cloak': 1,
+    'high-shaman-crown': 2,
     'arsenal-horror-rifle': 1,
     'arsenal-horror-heart': 1,
     'hexlord-staff': 2,

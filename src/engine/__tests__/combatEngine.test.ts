@@ -407,7 +407,7 @@ describe('combatEngine', () => {
 
     // Account buffs increase damage
     const evalBuffed = evaluateSquadAgainstBoss(properFormation, heavyBoss, DEFAULT_CATALOG, {
-      kitchenFoodId: 'pirate-king-meat-feast',
+      kitchenFoodId: 'cosmic-parfait',
       guildSkillTier: 'Max',
     });
     expect(evalBuffed.practicalTotalBossDamage).toBeGreaterThan(
@@ -417,7 +417,7 @@ describe('combatEngine', () => {
     // World Boss loot bags
     const wb = DEFAULT_CATALOG.bosses.find((b) => b.id === 'abyssal-devil-world-boss')!;
     const wbEval = evaluateSquadAgainstBoss(properFormation, wb, DEFAULT_CATALOG, {
-      kitchenFoodId: 'pirate-king-meat-feast',
+      kitchenFoodId: 'cosmic-parfait',
       guildSkillTier: 'Max',
     });
     expect(wbEval.worldBossBagsReached).toBeGreaterThanOrEqual(1);

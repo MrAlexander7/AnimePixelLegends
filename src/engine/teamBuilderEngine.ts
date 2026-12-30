@@ -635,14 +635,14 @@ export function autoBuildBestTeam(
           ...ownedGearRaw.filter((g) => g.role === 'Support').sort(sortByTierDesc).slice(0, 5),
         ];
 
-  // Stage 1: Schwartzian transform O(N) scoring -> keep Top 4 finalists
+  // Stage 1: Schwartzian transform O(N) scoring -> keep Top 6 finalists
   const finalists = candidateTuples
     .map((tuple) => ({
       tuple,
       score: fastAnalyticalTupleScore(tuple, indivScores, teamUps, boss),
     }))
     .sort((a, b) => b.score - a.score)
-    .slice(0, 4)
+    .slice(0, 6)
     .map((x) => x.tuple);
 
   // Stage 2: Build full equipped squads and evaluate exact combat engine performance

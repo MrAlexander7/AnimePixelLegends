@@ -18,7 +18,7 @@ describe('App v2.0 — Tactical Command Deck, My Roster Auto-Builder, Blueprints
     expect(screen.getAllByText(/Guardian Overseer/i).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/Soul King/i).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/Ten-Tails/i).length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/Beast Chakra Amulet/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Beast Chakra Charm/i).length).toBeGreaterThan(0);
 
     // Switching difficulty from Abyss to Normal visibly updates Boss Armor %, Tank Safety Margin, and Boss HP kill readout
     const abyssArmorText = screen.getByText(/Броня боса:/i).textContent;

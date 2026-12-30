@@ -49,7 +49,7 @@ describe('advisorEngine', () => {
     // Remove all Bleed sources from squad (replace Abyssal Carapace & Arsenal Horror's Maw)
     squad.heroes[0].gear = [
       { gearId: 'palehorn-helm', rollGrade: 'S', upgradeLevel: 8 },
-      { gearId: 'owl-empress-feather-cloak', rollGrade: 'S', upgradeLevel: 8 },
+      { gearId: 'crystal-cloak', rollGrade: 'S', upgradeLevel: 8 },
     ];
     squad.heroes[1].gear = [
       { gearId: 'mad-clown-scythe', rollGrade: 'A', upgradeLevel: 6 },
@@ -106,7 +106,7 @@ describe('advisorEngine', () => {
     const lethalBoss: BossDef = {
       ...owlBoss,
       durationSec: 180,
-      dpsPressure: 4500,
+      dpsPressure: 9000,
     };
     const squad = cloneSquad();
     squad.heroes[0].gear = [
@@ -151,7 +151,7 @@ describe('advisorEngine', () => {
     const lethalBoss: BossDef = {
       ...owlBoss,
       durationSec: 180,
-      dpsPressure: 4500,
+      dpsPressure: 9000,
     };
     const squad = cloneSquad();
     // Put B-tier tank gear (Cosmos Shroud) and Common Tank crest (Will of Fire) on dying frontline
@@ -234,7 +234,7 @@ describe('advisorEngine', () => {
     };
 
     const maxBuffs = {
-      kitchenFoodId: 'pirate-king-meat-feast',
+      kitchenFoodId: 'cosmic-parfait',
       guildSkillTier: 'Max' as const,
     };
 
