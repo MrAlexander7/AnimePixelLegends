@@ -666,14 +666,14 @@ export function autoBuildBestTeam(
           ...ownedGearRaw.filter((g) => g.role === 'Support').sort(sortByTierDesc).slice(0, 5),
         ];
 
-  // Stage 1: Schwartzian transform O(N) scoring -> keep Top 8 finalists
+  // Stage 1: Schwartzian transform O(N) scoring -> keep Top 6 finalists
   const finalists = candidateTuples
     .map((tuple) => ({
       tuple,
       score: fastAnalyticalTupleScore(tuple, indivScores, teamUps, boss),
     }))
     .sort((a, b) => b.score - a.score)
-    .slice(0, 8)
+    .slice(0, 6)
     .map((x) => x.tuple);
 
   // Stage 2: Build full equipped squads and evaluate exact combat engine performance
@@ -762,52 +762,74 @@ export function autoBuildBestTeam(
     const heroById = new Map(eligibleHeroes.map((h) => [h.id, h]));
     let current = bestSquad.heroes.map((s) => (s.heroId ? (heroById.get(s.heroId) ?? null) : null));
     if (current.every((h): h is HeroDef => h !== null)) {
-      for (let pass = 0; pass < 2; pass++) {
-        let swappedInPass = false;
-        const notInSquad = eligibleHeroes.filter((h) => !current.some((c) => c?.id === h.id));
-        const highRarity = notInSquad
-          .filter((h) => isBornMaxForm(h))
-          .sort((a, b) => (indivScores.get(b.id) ?? 0) - (indivScores.get(a.id) ?? 0));
-        const others = notInSquad
-          .filter((h) => !isBornMaxForm(h))
-          .sort((a, b) => (indivScores.get(b.id) ?? 0) - (indivScores.get(a.id) ?? 0));
-        const swapPool = [...highRarity, ...others].slice(0, 10);
+      const notInSquad = eligibleHeroes.filter((h) => !current.some((c) => c?.id === h.id));
+      const highRarity = notInSquad
+        .filter((h) => isBornMaxForm(h))
+        .sort((a, b) => (indivScores.get(b.id) ?? 0) - (indivScores.get(a.id) ?? 0));
+      const others = notInSquad
+        .filter((h) => !isBornMaxForm(h))
+        .sort((a, b) => (indivScores.get(b.id) ?? 0) - (indivScores.get(a.id) ?? 0));
+      const swapPool = [...highRarity, ...others].slice(0, 8);
 
-        for (let slotIdx = 0; slotIdx < 4; slotIdx++) {
-          for (const cand of swapPool) {
-            if (current.some((c) => c?.id === cand.id)) continue;
-            const tuple = current.map((h, i) => (i === slotIdx ? cand : h)) as HeroDef[];
-            const built = buildEquippedSquadForTuple(
-              orderHeroesFrontToBack(tuple, ownedRoster),
-              ownedRoster,
-              boss,
-              trimmedGearPool,
-              indivScores,
-              allowedCrests,
-              bestSquad.pet.petId,
-              bestSquad.pet.amulet?.amuletId ?? null,
-            );
-            built.pet = { ...bestSquad.pet };
-            const ev = evaluateSquadAgainstBoss(built, boss, catalog, accountBuffs);
-            const obj = objectiveOf(ev);
-            if (obj > bestObjective * 1.001) {
-              bestObjective = obj;
-              bestSquad = built;
-              bestEval = ev;
-              current = tuple;
-              swappedInPass = true;
-            }
+      for (let slotIdx = 0; slotIdx < 4; slotIdx++) {
+        for (const cand of swapPool) {
+          if (current.some((c) => c?.id === cand.id)) continue;
+          const tuple = current.map((h, i) => (i === slotIdx ? cand : h)) as HeroDef[];
+          const built = buildEquippedSquadForTuple(
+            orderHeroesFrontToBack(tuple, ownedRoster),
+            ownedRoster,
+            boss,
+            trimmedGearPool,
+            indivScores,
+            allowedCrests,
+            bestSquad.pet.petId,
+            bestSquad.pet.amulet?.amuletId ?? null,
+          );
+          built.pet = { ...bestSquad.pet };
+          const ev = evaluateSquadAgainstBoss(built, boss, catalog, accountBuffs);
+          const obj = objectiveOf(ev);
+          if (obj > bestObjective * 1.001) {
+            bestObjective = obj;
+            bestSquad = built;
+            bestEval = ev;
+            current = tuple;
           }
         }
-        if (!swappedInPass) break;
       }
     }
   }
 
-  // Stage 3b: exact gear hill-climb over owned items (keep role-compatible gear when available)
+  // Stage 3b: exact crest refinement over role-compatible allowed crests (runs before gear hill-climb so gear optimizes against final crests)
   if (bestSquad && bestEval) {
+    for (let h = 0; h < 4; h++) {
+      const slotHeroId = bestSquad.heroes[h].heroId;
+      if (!slotHeroId) continue;
+      const slotHero = catalog.heroes.find((x) => x.id === slotHeroId);
+      if (!slotHero) continue;
+      const roleCrests = allowedCrests
+        .filter((c) => c.recommendedRoles.includes(slotHero.role))
+        .slice(0, 4);
+      let crestBest: { squad: SquadLoadout; ev: SquadEvaluation; obj: number } | null = null;
+      for (const c of roleCrests) {
+        if (bestSquad.heroes[h].crestId === c.id) continue;
+        const next: SquadLoadout = JSON.parse(JSON.stringify(bestSquad));
+        next.heroes[h].crestId = c.id;
+        const ev = evaluateSquadAgainstBoss(next, boss, catalog, accountBuffs);
+        const obj = objectiveOf(ev);
+        if (obj > (crestBest?.obj ?? bestObjective * 1.002)) {
+          crestBest = { squad: next, ev, obj };
+        }
+      }
+      if (crestBest) {
+        bestSquad = crestBest.squad;
+        bestEval = crestBest.ev;
+        bestObjective = crestBest.obj;
+      }
+    }
+
+    // Stage 3c: exact gear hill-climb over owned items (keep role-compatible gear when available)
     const gearCandidates = ownedRoster.sandboxUnlimitedGear ? trimmedGearPool : ownedGearRaw;
-    for (let pass = 0; pass < 2; pass++) {
+    for (let pass = 0; pass < 3; pass++) {
       let improved = false;
       for (let h = 0; h < 4; h++) {
         const slotHeroId = bestSquad.heroes[h].heroId;
@@ -865,33 +887,6 @@ export function autoBuildBestTeam(
         }
       }
       if (!improved) break;
-    }
-
-    // Stage 3c: exact crest refinement over role-compatible allowed crests
-    for (let h = 0; h < 4; h++) {
-      const slotHeroId = bestSquad.heroes[h].heroId;
-      if (!slotHeroId) continue;
-      const slotHero = catalog.heroes.find((x) => x.id === slotHeroId);
-      if (!slotHero) continue;
-      const roleCrests = allowedCrests
-        .filter((c) => c.recommendedRoles.includes(slotHero.role))
-        .slice(0, 4);
-      let crestBest: { squad: SquadLoadout; ev: SquadEvaluation; obj: number } | null = null;
-      for (const c of roleCrests) {
-        if (bestSquad.heroes[h].crestId === c.id) continue;
-        const next: SquadLoadout = JSON.parse(JSON.stringify(bestSquad));
-        next.heroes[h].crestId = c.id;
-        const ev = evaluateSquadAgainstBoss(next, boss, catalog, accountBuffs);
-        const obj = objectiveOf(ev);
-        if (obj > (crestBest?.obj ?? bestObjective * 1.002)) {
-          crestBest = { squad: next, ev, obj };
-        }
-      }
-      if (crestBest) {
-        bestSquad = crestBest.squad;
-        bestEval = crestBest.ev;
-        bestObjective = crestBest.obj;
-      }
     }
   }
 
