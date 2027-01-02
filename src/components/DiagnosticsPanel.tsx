@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -16,12 +17,21 @@ interface DiagnosticsPanelProps {
   onOpenSlotPicker: (target: SlotTarget) => void;
 }
 
+type TabKey = 'all' | `hero-${number}` | 'squad';
+
+function findingTabKey(f: DiagnosticFinding): TabKey {
+  const t = f.slotTarget;
+  return t.kind === 'gear' || t.kind === 'crest' ? `hero-${t.heroIndex}` : 'squad';
+}
+
 export function DiagnosticsPanel({
   findings,
   topUpgrades,
   onApplyReplacement,
   onOpenSlotPicker,
 }: DiagnosticsPanelProps) {
+  const [tab, setTab] = useState<TabKey>('all');
+  const stripTips = topUpgrades.slice(0, 3);
   if (findings.length === 0) {
     return (
       <section className="rounded-2xl border border-[#263554] bg-[#131B2E] px-5 py-4">
@@ -42,9 +52,9 @@ export function DiagnosticsPanel({
             Натисніть на будь-який слот, щоб порівняти апгрейди за % імпакту
           </span>
         </div>
-        {topUpgrades.length > 0 && (
+        {stripTips.length > 0 && (
           <div className="mt-3 grid grid-cols-1 gap-2 border-t border-[#263554] pt-3 md:grid-cols-3">
-            {topUpgrades.map((tip) => (
+            {stripTips.map((tip) => (
               <div
                 key={tip.id}
                 className="flex items-center justify-between gap-2 rounded-xl border border-[#263554] bg-[#0B101B] px-3.5 py-2.5 text-xs"
@@ -68,6 +78,21 @@ export function DiagnosticsPanel({
     );
   }
 
+  const groups = new Map<TabKey, { label: string; count: number }>();
+  for (const f of findings) {
+    const key = findingTabKey(f);
+    const label =
+      key === 'squad'
+        ? 'Пет і загальне'
+        : `${Number(key.slice(5)) + 1}. ${f.heroNameUa ?? 'Герой'}`;
+    const cur = groups.get(key);
+    groups.set(key, { label, count: (cur?.count ?? 0) + 1 });
+  }
+  const orderedGroups = [...groups.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+  const activeTab: TabKey = tab === 'all' || groups.has(tab) ? tab : 'all';
+  const visibleFindings =
+    activeTab === 'all' ? findings : findings.filter((f) => findingTabKey(f) === activeTab);
+
   return (
     <section className="rounded-2xl border border-[#263554] bg-[#131B2E] p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -87,8 +112,34 @@ export function DiagnosticsPanel({
         </span>
       </div>
 
+      <div
+        role="tablist"
+        aria-label="Фільтр порад по героях"
+        className="mt-3 flex flex-wrap gap-2"
+      >
+        {([['all', { label: 'Усі', count: findings.length }], ...orderedGroups] as [
+          TabKey,
+          { label: string; count: number },
+        ][]).map(([key, g]) => (
+          <button
+            key={key}
+            type="button"
+            role="tab"
+            aria-selected={activeTab === key}
+            onClick={() => setTab(key)}
+            className={`min-h-9 rounded-lg px-3 text-xs font-semibold transition-colors ${
+              activeTab === key
+                ? 'bg-[#F59E0B] text-[#0B101B]'
+                : 'border border-[#263554] bg-[#0B101B] text-[#9FB0C7] hover:text-[#F1F5F9]'
+            }`}
+          >
+            {g.label} ({g.count})
+          </button>
+        ))}
+      </div>
+
       <div className="mt-4 grid grid-cols-1 gap-3 xl:grid-cols-2">
-        {findings.map((f) => {
+        {visibleFindings.map((f) => {
           const borderAccent =
             f.severity === 'critical'
               ? 'border-[#FB7185]/50'
@@ -151,6 +202,17 @@ export function DiagnosticsPanel({
                           <span className="text-xs font-semibold text-[#F1F5F9]">
                             {rep.name}
                           </span>
+                          {rep.ownedCopies !== undefined && (
+                            <span
+                              className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                                rep.ownedCopies > 0
+                                  ? 'bg-[#34D399]/15 text-[#6EE7B7]'
+                                  : 'bg-[#1A2540] text-[#9FB0C7]'
+                              }`}
+                            >
+                              {rep.ownedCopies > 0 ? 'у вас є' : 'немає в Боксі'}
+                            </span>
+                          )}
                           <span className="rounded bg-[#1A2540] px-1.5 py-0.5 text-[11px] text-[#9FB0C7]">
                             {rep.labelUa}
                           </span>
@@ -196,10 +258,10 @@ export function DiagnosticsPanel({
         <div className="mt-4 border-t border-[#263554] pt-3.5">
           <div className="mb-2 flex items-center gap-1.5 text-xs font-medium text-[#9FB0C7]">
             <TrendingUp size={14} strokeWidth={1.5} aria-hidden="true" />
-            <span>Топ точки подальшого росту команди (заточка до +10 / амулет / пробудження)</span>
+            <span>Топ точки подальшого росту команди (заточка до +10 / Limit Break / пробудження / чарм пета)</span>
           </div>
           <div className="grid grid-cols-1 gap-2 md:grid-cols-3">
-            {topUpgrades.map((tip) => (
+            {topUpgrades.slice(0, 6).map((tip) => (
               <div
                 key={tip.id}
                 className="flex items-center justify-between gap-2 rounded-xl border border-[#263554] bg-[#0B101B] px-3.5 py-2.5 text-xs"

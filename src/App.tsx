@@ -19,7 +19,7 @@ import { PresetsModal } from './components/PresetsModal';
 import { SlotRankerModal } from './components/SlotRankerModal';
 import { TeamUpBanner } from './components/TeamUpBanner';
 import { WikiCodexView } from './components/WikiCodexView';
-import { diagnoseSquadLoadout, getTopSquadUpgrades } from './engine/advisorEngine';
+import { diagnoseSquadLoadout, getTopSquadUpgrades, collectHeroAdvice } from './engine/advisorEngine';
 import { evaluateSquadAgainstBoss } from './engine/combatEngine';
 import { useAppStore } from './store/useAppStore';
 import type { SlotTarget } from './types/game';
@@ -51,9 +51,12 @@ export default function App() {
         store.activeBoss,
         store.effectiveCatalog,
         store.accountBuffs,
+        store.ownedRoster,
       ),
-    [store.accountBuffs, store.activeBoss, store.effectiveCatalog, store.squad],
+    [store.accountBuffs, store.activeBoss, store.effectiveCatalog, store.ownedRoster, store.squad],
   );
+
+  const attentionCount = findings.filter((f) => f.severity !== 'tip').length;
 
   const topUpgrades = useMemo(
     () =>
@@ -96,7 +99,7 @@ export default function App() {
             >
               <Swords size={15} strokeWidth={1.75} aria-hidden="true" />
               <span>Командний Центр</span>
-              {findings.length > 0 && (
+              {attentionCount > 0 && (
                 <span
                   className={`font-mono-num rounded-md px-1.5 py-0.5 text-[11px] font-bold ${
                     activeView === 'deck'
@@ -104,7 +107,7 @@ export default function App() {
                       : 'bg-[#F59E0B]/20 text-[#FCD34D]'
                   }`}
                 >
-                  {findings.length}
+                  {attentionCount}
                 </span>
               )}
             </button>
@@ -201,7 +204,7 @@ export default function App() {
             />
 
             {/* Signature 2x2 Tactical Formation Board: Front Row (Slots 1-2) & Back Row (Slots 3-4) */}
-            <section className="grid grid-cols-1 gap-5 xl:grid-cols-2">
+            <section className="flex flex-col gap-5">
               {/* Front Row Zone */}
               <div className="rounded-2xl border border-[#F59E0B]/35 bg-[#131B2E]/60 p-4">
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -239,6 +242,8 @@ export default function App() {
                           store.updateHeroGear(idx, gIdx, nextGear)
                         }
                         onOpenSlotPicker={setPickerTarget}
+                        advice={collectHeroAdvice(findings, topUpgrades, idx)}
+                        onApplyAdvice={(target, entityId) => store.equipSlotEntity(target, entityId)}
                       />
                     );
                   })}
@@ -282,6 +287,8 @@ export default function App() {
                           store.updateHeroGear(idx, gIdx, nextGear)
                         }
                         onOpenSlotPicker={setPickerTarget}
+                        advice={collectHeroAdvice(findings, topUpgrades, idx)}
+                        onApplyAdvice={(target, entityId) => store.equipSlotEntity(target, entityId)}
                       />
                     );
                   })}
@@ -316,6 +323,7 @@ export default function App() {
             lastResult={store.lastAutoBuildResult}
             onToggleHero={store.toggleOwnedHero}
             onToggleHeroAwakened={store.toggleOwnedHeroAwakened}
+            onSetHeroLimitBreak={store.setOwnedHeroLimitBreak}
             onBulkSetHeroes={store.bulkSetOwnedHeroes}
             onSetGearCopies={store.setOwnedGearCopies}
             onTogglePet={store.toggleOwnedPet}

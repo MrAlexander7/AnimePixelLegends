@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   ArrowLeftRight,
+  Lightbulb,
   Link2,
   Lock,
   Shield,
@@ -10,6 +11,7 @@ import {
 } from 'lucide-react';
 import type { HeroCombatBreakdown } from '../engine/combatEngine';
 import { resolveGearStats } from '../engine/statCalculator';
+import type { HeroAdviceLine } from '../engine/advisorEngine';
 import type {
   EquippedGear,
   EquippedHeroSlot,
@@ -23,6 +25,7 @@ import {
   ELEMENT_BADGE_STYLE,
   ELEMENT_LABEL_UA,
   formatCompactNumber,
+  formatSignedPct,
   RARITY_DOT_COLOR,
   RARITY_TEXT_COLOR,
   ROLE_LABEL_UA,
@@ -41,6 +44,8 @@ interface HeroSlotCardProps {
   onSwapSlot: (targetSlotIndex: number) => void;
   onUpdateGear: (gearIndex: 0 | 1, nextGear: EquippedGear | null) => void;
   onOpenSlotPicker: (target: SlotTarget) => void;
+  advice: HeroAdviceLine[];
+  onApplyAdvice: (target: SlotTarget, entityId: string) => void;
 }
 
 const GRADES: RollGrade[] = ['D', 'C', 'B', 'A', 'S', 'X'];
@@ -71,6 +76,8 @@ export function HeroSlotCard({
   onSwapSlot,
   onUpdateGear,
   onOpenSlotPicker,
+  advice,
+  onApplyAdvice,
 }: HeroSlotCardProps) {
   const [openOverrideIdx, setOpenOverrideIdx] = useState<0 | 1 | null>(null);
   const [levelDraft, setLevelDraft] = useState(String(slot.level));
@@ -302,7 +309,7 @@ export function HeroSlotCard({
                     key={gIdx}
                     className="rounded-xl border border-[#263554] bg-[#0B101B] p-3"
                   >
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="flex flex-col gap-2">
                       <button
                         type="button"
                         onClick={() =>
@@ -312,20 +319,21 @@ export function HeroSlotCard({
                             gearIndex: gIdx,
                           })
                         }
-                        className="flex min-h-9 min-w-0 flex-1 items-center gap-2 text-left"
+                        title={gDef ? `${gDef.name} — натисніть, щоб порівняти варіанти` : undefined}
+                        className="flex min-h-9 w-full items-start gap-2 text-left"
                       >
                         {gDef ? (
                           <>
                             <span
-                              className={`h-2 w-2 shrink-0 rounded-full ${RARITY_DOT_COLOR[gDef.rarity]}`}
+                              className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${RARITY_DOT_COLOR[gDef.rarity]}`}
                             />
                             <span
-                              className={`truncate text-xs font-semibold ${RARITY_TEXT_COLOR[gDef.rarity]} hover:underline`}
+                              className={`min-w-0 flex-1 text-sm leading-snug font-semibold break-words ${RARITY_TEXT_COLOR[gDef.rarity]} hover:underline`}
                             >
                               {gDef.name}
                             </span>
-                            <span className="font-mono-num shrink-0 rounded border border-[#263554] bg-[#131B2E] px-1.5 py-0.5 text-[11px] text-[#F1F5F9]">
-                              {eq!.rollGrade} · +{eq!.upgradeLevel}
+                            <span className="font-mono-num mt-0.5 shrink-0 rounded border border-[#263554] bg-[#131B2E] px-1.5 py-0.5 text-[10px] text-[#9FB0C7]">
+                              {gDef.tier} · {gDef.role}
                             </span>
                           </>
                         ) : (
@@ -336,42 +344,48 @@ export function HeroSlotCard({
                       </button>
 
                       {eq && gDef && (
-                        <div className="flex items-center gap-1">
-                          <select
-                            aria-label={`Ранг ролу ${gDef.name}`}
-                            value={eq.rollGrade}
-                            onChange={(e) =>
-                              onUpdateGear(gIdx, {
-                                ...eq,
-                                rollGrade: e.target.value as RollGrade,
-                              })
-                            }
-                            className="font-mono-num min-h-8 rounded-lg border border-[#263554] bg-[#131B2E] px-1.5 text-xs text-[#F1F5F9]"
-                          >
-                            {GRADES.map((gr) => (
-                              <option key={gr} value={gr}>
-                                {gr}
-                              </option>
-                            ))}
-                          </select>
+                        <div className="flex flex-wrap items-center gap-2 pl-4 text-[11px] text-[#9FB0C7]">
+                          <label className="inline-flex items-center gap-1">
+                            <span>Рол</span>
+                            <select
+                              aria-label={`Ранг ролу ${gDef.name}`}
+                              value={eq.rollGrade}
+                              onChange={(e) =>
+                                onUpdateGear(gIdx, {
+                                  ...eq,
+                                  rollGrade: e.target.value as RollGrade,
+                                })
+                              }
+                              className="font-mono-num min-h-8 rounded-lg border border-[#263554] bg-[#131B2E] px-1.5 text-xs text-[#F1F5F9]"
+                            >
+                              {GRADES.map((gr) => (
+                                <option key={gr} value={gr}>
+                                  {gr}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
 
-                          <select
-                            aria-label={`Заточка ${gDef.name}`}
-                            value={eq.upgradeLevel}
-                            onChange={(e) =>
-                              onUpdateGear(gIdx, {
-                                ...eq,
-                                upgradeLevel: Number(e.target.value),
-                              })
-                            }
-                            className="font-mono-num min-h-8 rounded-lg border border-[#263554] bg-[#131B2E] px-1.5 text-xs text-[#F1F5F9]"
-                          >
-                            {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((lvl) => (
-                              <option key={lvl} value={lvl}>
-                                +{lvl}
-                              </option>
-                            ))}
-                          </select>
+                          <label className="inline-flex items-center gap-1">
+                            <span>Заточка</span>
+                            <select
+                              aria-label={`Заточка ${gDef.name}`}
+                              value={eq.upgradeLevel}
+                              onChange={(e) =>
+                                onUpdateGear(gIdx, {
+                                  ...eq,
+                                  upgradeLevel: Number(e.target.value),
+                                })
+                              }
+                              className="font-mono-num min-h-8 rounded-lg border border-[#263554] bg-[#131B2E] px-1.5 text-xs text-[#F1F5F9]"
+                            >
+                              {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((lvl) => (
+                                <option key={lvl} value={lvl}>
+                                  +{lvl}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
 
                           <button
                             type="button"
@@ -389,9 +403,14 @@ export function HeroSlotCard({
                     </div>
 
                     {statPills.length > 0 && (
-                      <div className="font-mono-num mt-1.5 flex flex-wrap gap-x-2.5 gap-y-1 text-[11px] text-[#9FB0C7]">
+                      <div className="font-mono-num mt-2 flex flex-wrap gap-1.5 pl-4 text-[11px] text-[#9FB0C7]">
                         {statPills.map((p) => (
-                          <span key={p}>{p}</span>
+                          <span
+                            key={p}
+                            className="rounded border border-[#263554] bg-[#131B2E] px-1.5 py-0.5"
+                          >
+                            {p}
+                          </span>
                         ))}
                       </div>
                     )}
@@ -491,6 +510,59 @@ export function HeroSlotCard({
                 </div>
                 <span className="text-xs text-[#FCD34D]">Порівняти</span>
               </button>
+
+              {advice.length > 0 ? (
+                <div className="rounded-xl border border-[#F59E0B]/30 bg-[#F59E0B]/5 p-3">
+                  <div className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold text-[#FCD34D]">
+                    <Lightbulb size={12} strokeWidth={1.75} aria-hidden="true" />
+                    <span>Поради для цього героя</span>
+                  </div>
+                  <ul className="flex flex-col gap-2">
+                    {advice.map((line) => (
+                      <li
+                        key={line.id}
+                        className="flex flex-wrap items-center justify-between gap-2 text-xs"
+                      >
+                        <span className="min-w-0 flex-1 leading-snug break-words text-[#F1F5F9]">
+                          {line.textUa}
+                        </span>
+                        <span className="flex shrink-0 items-center gap-1.5">
+                          {line.gainPct !== undefined && (
+                            <span className="font-mono-num font-semibold text-[#34D399]">
+                              {formatSignedPct(line.gainPct)}
+                            </span>
+                          )}
+                          {line.apply && line.apply.ownedCopies !== undefined && (
+                            <span
+                              className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                                line.apply.ownedCopies > 0
+                                  ? 'bg-[#34D399]/15 text-[#6EE7B7]'
+                                  : 'bg-[#1A2540] text-[#9FB0C7]'
+                              }`}
+                            >
+                              {line.apply.ownedCopies > 0 ? 'у вас є' : 'немає в Боксі'}
+                            </span>
+                          )}
+                          {line.apply && (
+                            <button
+                              type="button"
+                              aria-label={`Порада: взяти ${line.apply.labelUa}`}
+                              onClick={() => onApplyAdvice(line.apply!.target, line.apply!.entityId)}
+                              className="min-h-8 rounded-lg bg-[#F59E0B] px-2.5 text-[11px] font-bold text-[#0B101B] hover:bg-[#FBBF24]"
+                            >
+                              Застосувати
+                            </button>
+                          )}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : (
+                <div className="rounded-xl border border-[#34D399]/25 bg-[#34D399]/5 px-3 py-2 text-xs font-medium text-[#6EE7B7]">
+                  ✓ Екіпіровка та крест цього героя вже оптимальні під поточний режим
+                </div>
+              )}
             </div>
           </>
         )}

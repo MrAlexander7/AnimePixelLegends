@@ -66,13 +66,14 @@ function quickIndividualHeroScore(
   hero: HeroDef,
   awakened: boolean,
   boss: BossDef,
+  limitBreak = 0,
 ): number {
   const isAwk = awakened && hero.canAwaken;
   const level = isAwk ? 80 : 60;
   const { baseAtk, baseHp } = resolveHeroBaseStats(hero, {
     level,
     awakened: isAwk,
-    limitBreak: 0,
+    limitBreak,
   });
 
   const elemMult = getElementMultiplier(hero.element, boss.element);
@@ -323,7 +324,7 @@ function buildEquippedSquadForTuple(
       heroId: h.id,
       level: isAwk ? 80 : 60,
       awakened: isAwk,
-      limitBreak: 0,
+      limitBreak: Math.max(0, Math.min(5, ownedRoster.heroes[h.id]?.limitBreak ?? 0)),
       gear: [null, null],
       crestId: pickBestCrestForHero(h, allowedCrests, isPvp),
     };
@@ -537,7 +538,12 @@ export function autoBuildBestTeam(
   for (const h of eligibleHeroes) {
     indivScores.set(
       h.id,
-      quickIndividualHeroScore(h, Boolean(ownedRoster.heroes[h.id]?.awakened), boss),
+      quickIndividualHeroScore(
+        h,
+        Boolean(ownedRoster.heroes[h.id]?.awakened),
+        boss,
+        ownedRoster.heroes[h.id]?.limitBreak ?? 0,
+      ),
     );
   }
 
@@ -721,6 +727,139 @@ export function autoBuildBestTeam(
     }
   }
 
+  const objectiveOf = (ev: SquadEvaluation): number =>
+    boss.mode === 'ArenaPvP'
+      ? (ev.pvpMetrics?.arenaScore ?? 0) * 1000 + ev.practicalTotalBossDamage * 0.01
+      : ev.practicalTotalBossDamage;
+
+  // Stage 3a: hero-swap local search with exact combat evaluation (fixes analytical-score blind spots)
+  if (bestSquad && bestEval && eligibleHeroes.length > 4) {
+    const heroById = new Map(eligibleHeroes.map((h) => [h.id, h]));
+    let current = bestSquad.heroes.map((s) => (s.heroId ? (heroById.get(s.heroId) ?? null) : null));
+    if (current.every((h): h is HeroDef => h !== null)) {
+      const swapPool = [...eligibleHeroes]
+        .filter((h) => !current.some((c) => c?.id === h.id))
+        .sort((a, b) => (indivScores.get(b.id) ?? 0) - (indivScores.get(a.id) ?? 0))
+        .slice(0, 7);
+      for (let slotIdx = 0; slotIdx < 4; slotIdx++) {
+        for (const cand of swapPool) {
+          if (current.some((c) => c?.id === cand.id)) continue;
+          const tuple = current.map((h, i) => (i === slotIdx ? cand : h)) as HeroDef[];
+          const built = buildEquippedSquadForTuple(
+            orderHeroesFrontToBack(tuple, ownedRoster),
+            ownedRoster,
+            boss,
+            trimmedGearPool,
+            indivScores,
+            allowedCrests,
+            bestSquad.pet.petId,
+            bestSquad.pet.amulet?.amuletId ?? null,
+          );
+          built.pet = { ...bestSquad.pet };
+          const ev = evaluateSquadAgainstBoss(built, boss, catalog, accountBuffs);
+          const obj = objectiveOf(ev);
+          if (obj > bestObjective * 1.001) {
+            bestObjective = obj;
+            bestSquad = built;
+            bestEval = ev;
+            current = tuple;
+          }
+        }
+      }
+    }
+  }
+
+  // Stage 3b: exact gear hill-climb over owned items (keep role-compatible gear when available)
+  if (bestSquad && bestEval) {
+    const gearCandidates = ownedRoster.sandboxUnlimitedGear ? trimmedGearPool : ownedGearRaw;
+    for (let pass = 0; pass < 2; pass++) {
+      let improved = false;
+      for (let h = 0; h < 4; h++) {
+        const slotHeroId = bestSquad.heroes[h].heroId;
+        if (!slotHeroId) continue;
+        const slotHero = catalog.heroes.find((x) => x.id === slotHeroId);
+        if (!slotHero) continue;
+
+        const usedAll = new Map<string, number>();
+        for (const s of bestSquad.heroes) {
+          for (const g of s.gear) if (g) usedAll.set(g.gearId, (usedAll.get(g.gearId) ?? 0) + 1);
+        }
+        const equippedRoleMatchCount = bestSquad.heroes[h].gear.filter((eq) => {
+          if (!eq) return false;
+          const gd = catalog.gear.find((x) => x.id === eq.gearId);
+          return Boolean(gd?.recommendedRoles.includes(slotHero.role));
+        }).length;
+        const freeRoleMatchCount = gearCandidates.filter((g) => {
+          if (!g.recommendedRoles.includes(slotHero.role)) return false;
+          if (ownedRoster.sandboxUnlimitedGear) return true;
+          return (ownedRoster.gearCopies[g.id] ?? 0) - (usedAll.get(g.id) ?? 0) > 0;
+        }).length;
+        const enforceRoleMatch = equippedRoleMatchCount + freeRoleMatchCount >= 2;
+
+        for (const gIdx of [0, 1] as const) {
+          const used = new Map<string, number>();
+          for (const s of bestSquad.heroes) {
+            for (const g of s.gear) if (g) used.set(g.gearId, (used.get(g.gearId) ?? 0) + 1);
+          }
+          const cur = bestSquad.heroes[h].gear[gIdx];
+          const other = bestSquad.heroes[h].gear[gIdx === 0 ? 1 : 0];
+          let slotBest: { squad: SquadLoadout; ev: SquadEvaluation; obj: number } | null = null;
+          for (const g of gearCandidates) {
+            if (cur?.gearId === g.id || other?.gearId === g.id) continue;
+            if (enforceRoleMatch && !g.recommendedRoles.includes(slotHero.role)) continue;
+            if (!ownedRoster.sandboxUnlimitedGear) {
+              const free = (ownedRoster.gearCopies[g.id] ?? 0) - (used.get(g.id) ?? 0);
+              if (free <= 0) continue;
+            }
+            const next: SquadLoadout = JSON.parse(JSON.stringify(bestSquad));
+            next.heroes[h].gear[gIdx] = {
+              gearId: g.id,
+              rollGrade: ownedRoster.defaultGearGrade,
+              upgradeLevel: ownedRoster.defaultGearLevel,
+            };
+            const ev = evaluateSquadAgainstBoss(next, boss, catalog, accountBuffs);
+            const obj = objectiveOf(ev);
+            if (obj > (slotBest?.obj ?? bestObjective * 1.003)) slotBest = { squad: next, ev, obj };
+          }
+          if (slotBest) {
+            bestSquad = slotBest.squad;
+            bestEval = slotBest.ev;
+            bestObjective = slotBest.obj;
+            improved = true;
+          }
+        }
+      }
+      if (!improved) break;
+    }
+
+    // Stage 3c: exact crest refinement over role-compatible allowed crests
+    for (let h = 0; h < 4; h++) {
+      const slotHeroId = bestSquad.heroes[h].heroId;
+      if (!slotHeroId) continue;
+      const slotHero = catalog.heroes.find((x) => x.id === slotHeroId);
+      if (!slotHero) continue;
+      const roleCrests = allowedCrests
+        .filter((c) => c.recommendedRoles.includes(slotHero.role))
+        .slice(0, 4);
+      let crestBest: { squad: SquadLoadout; ev: SquadEvaluation; obj: number } | null = null;
+      for (const c of roleCrests) {
+        if (bestSquad.heroes[h].crestId === c.id) continue;
+        const next: SquadLoadout = JSON.parse(JSON.stringify(bestSquad));
+        next.heroes[h].crestId = c.id;
+        const ev = evaluateSquadAgainstBoss(next, boss, catalog, accountBuffs);
+        const obj = objectiveOf(ev);
+        if (obj > (crestBest?.obj ?? bestObjective * 1.002)) {
+          crestBest = { squad: next, ev, obj };
+        }
+      }
+      if (crestBest) {
+        bestSquad = crestBest.squad;
+        bestEval = crestBest.ev;
+        bestObjective = crestBest.obj;
+      }
+    }
+  }
+
   const winningSquad = bestSquad!;
   const winningEval = bestEval!;
 
@@ -811,7 +950,7 @@ export function autoBuildBestTeam(
     );
   } else {
     farmNextStepsUa.push(
-      'Підняти заточку головної зброї керрі до +8…+10 та перед рейдом активувати страву кухні (Chakra Pork Ramen або Inferno Chili Curry).',
+      'Підняти заточку головної зброї керрі до +8…+10 та перед рейдом активувати страву кухні (Cosmic Parfait, Dragon Bun або Fire Curry).',
     );
   }
 

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_CATALOG, DEFAULT_STARTER_SQUAD } from '../../data';
 import type { BossDef, SquadLoadout } from '../../types/game';
 import {
+  collectHeroAdvice,
   diagnoseSquadLoadout,
   getTopSquadUpgrades,
   rankCandidatesForSlot,
@@ -206,6 +207,74 @@ describe('advisorEngine', () => {
     expect(dup).toBeDefined();
     expect(dup.severity).toBe('critical');
     expect(dup.replacements.every((r) => r.entityId !== 'golden-dragon-cannon')).toBe(true);
+  });
+
+  it('gives upgrade advice for EVERY hero slot (not only two) and tags ownership of replacements', () => {
+    const squad = cloneSquad();
+    const mid: [string, string][] = [
+      ['core-plate', 'witchs-hat'], // Tank
+      ['dragon-knuckle', 'reversal-blade'], // DPS
+      ['sun-palm-gauntlet', 'magicians-aces'], // DPS
+      ['hunters-book', 'hexlord-staff'], // Support
+    ];
+    mid.forEach(([a, b], i) => {
+      squad.heroes[i].gear = [
+        { gearId: a, rollGrade: 'B', upgradeLevel: 3 },
+        { gearId: b, rollGrade: 'B', upgradeLevel: 3 },
+      ];
+    });
+
+    const roster = {
+      sandboxUnlimitedGear: false,
+      targetCrestTier: 'Mythic' as const,
+      defaultGearGrade: 'A' as const,
+      defaultGearLevel: 6,
+      heroes: {},
+      gearCopies: { 'abyssal-carapace': 1 },
+      ownedPets: {},
+      ownedAmulets: {},
+    };
+    const findings = diagnoseSquadLoadout(squad, owlBoss, DEFAULT_CATALOG, undefined, roster);
+    const heroesWithAdvice = new Set(
+      findings
+        .filter((f) => f.slotTarget.kind === 'gear' && f.replacements.length > 0)
+        .map((f) => (f.slotTarget as { heroIndex: number }).heroIndex),
+    );
+    expect([...heroesWithAdvice].sort()).toEqual([0, 1, 2, 3]);
+
+    const gearReps = findings
+      .filter((f) => f.slotTarget.kind === 'gear')
+      .flatMap((f) => f.replacements);
+    expect(gearReps.length).toBeGreaterThan(0);
+    for (const r of gearReps) {
+      expect(r.ownedCopies).toBe(r.entityId === 'abyssal-carapace' ? 1 : 0);
+    }
+  });
+
+  it('collectHeroAdvice returns max 3 per-hero lines sorted by gain with one-click apply targets', () => {
+    const squad = cloneSquad();
+    squad.heroes[1].gear = [
+      { gearId: 'dragon-knuckle', rollGrade: 'B', upgradeLevel: 3 },
+      { gearId: 'reversal-blade', rollGrade: 'B', upgradeLevel: 3 },
+    ];
+    squad.heroes[1].limitBreak = 0;
+    const findings = diagnoseSquadLoadout(squad, owlBoss, DEFAULT_CATALOG);
+    const tips = getTopSquadUpgrades(squad, owlBoss, DEFAULT_CATALOG);
+    const lines = collectHeroAdvice(findings, tips, 1);
+
+    expect(lines.length).toBeGreaterThan(0);
+    expect(lines.length).toBeLessThanOrEqual(3);
+    const gains = lines.map((l) => l.gainPct ?? 0);
+    expect([...gains].sort((a, b) => b - a)).toEqual(gains);
+    expect(lines.some((l) => l.apply && l.apply.target.kind === 'gear')).toBe(true);
+    expect(collectHeroAdvice(findings, tips, 99)).toEqual([]);
+  });
+
+  it('suggests raising Limit Break as a per-hero upgrade tip', () => {
+    const squad = cloneSquad();
+    squad.heroes.forEach((h) => (h.limitBreak = 0));
+    const tips = getTopSquadUpgrades(squad, owlBoss, DEFAULT_CATALOG);
+    expect(tips.some((t) => t.id.startsWith('limit-break-') && t.heroIndex !== undefined)).toBe(true);
   });
 
   it('preserves active accountBuffs across getTopSquadUpgrades and diagnoseSquadLoadout comparisons', () => {

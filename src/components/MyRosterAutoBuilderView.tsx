@@ -33,6 +33,7 @@ interface MyRosterAutoBuilderViewProps {
   lastResult: AutoBuildResult | null;
   onToggleHero: (heroId: string) => void;
   onToggleHeroAwakened: (heroId: string) => void;
+  onSetHeroLimitBreak: (heroId: string, limitBreak: number) => void;
   onBulkSetHeroes: (mode: 'f2p_rare_leg' | 'all' | 'clear_except_squad' | 'none') => void;
   onSetGearCopies: (gearId: string, copies: number) => void;
   onTogglePet: (petId: string) => void;
@@ -61,6 +62,7 @@ export function MyRosterAutoBuilderView({
   lastResult,
   onToggleHero,
   onToggleHeroAwakened,
+  onSetHeroLimitBreak,
   onBulkSetHeroes,
   onSetGearCopies,
   onTogglePet,
@@ -393,11 +395,12 @@ export function MyRosterAutoBuilderView({
 
         {/* HEROES GRID */}
         {subTab === 'heroes' && (
-          <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
             {filteredHeroes.map((h) => {
               const entry = ownedRoster.heroes[h.id];
               const isOwned = Boolean(entry?.owned);
               const isAwk = Boolean(entry?.awakened && h.canAwaken);
+              const lb = entry?.limitBreak ?? 0;
 
               return (
                 <div
@@ -443,6 +446,27 @@ export function MyRosterAutoBuilderView({
                       </div>
                     </div>
                   </button>
+
+                  {isOwned && (
+                    <label
+                      className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-lg border border-[#263554] bg-[#0B101B] px-1.5 text-[11px] text-[#9FB0C7]"
+                      title="Limit Break: скільки копій героя вже виділено (+10% статів за рівень)"
+                    >
+                      <span>LB</span>
+                      <select
+                        aria-label={`Limit Break ${h.name}`}
+                        value={lb}
+                        onChange={(e) => onSetHeroLimitBreak(h.id, Number(e.target.value))}
+                        className="font-mono-num bg-transparent font-semibold text-[#F1F5F9] focus:outline-none"
+                      >
+                        {[0, 1, 2, 3, 4, 5].map((n) => (
+                          <option key={n} value={n} className="bg-[#0B101B]">
+                            +{n}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
 
                   {h.canAwaken && (
                     <button

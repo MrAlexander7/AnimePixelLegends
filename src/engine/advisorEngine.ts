@@ -3,6 +3,7 @@ import type {
   AcquisitionCategory,
   BossDef,
   GameCatalog,
+  OwnedRoster,
   RollGrade,
   SlotTarget,
   SquadLoadout,
@@ -36,6 +37,8 @@ export interface ReplacementOption {
   dropSourceUa: string;
   impactDeltaPct: number;
   ehpDeltaPct: number;
+  /** Copies in My Box (only filled when an OwnedRoster is passed to the advisor). */
+  ownedCopies?: number;
 }
 
 export interface DiagnosticFinding {
@@ -54,6 +57,50 @@ export interface SquadUpgradeTip {
   titleUa: string;
   detailUa: string;
   gainPct: number;
+  heroIndex?: number;
+}
+
+export interface HeroAdviceLine {
+  id: string;
+  severity: 'critical' | 'warning' | 'tip';
+  textUa: string;
+  gainPct?: number;
+  apply?: { target: SlotTarget; entityId: string; labelUa: string; ownedCopies?: number };
+}
+
+/** Compact per-hero advice (max 3 lines) built from already-computed advisor output. */
+export function collectHeroAdvice(
+  findings: DiagnosticFinding[],
+  tips: SquadUpgradeTip[],
+  heroIndex: number,
+): HeroAdviceLine[] {
+  const lines: HeroAdviceLine[] = [];
+  for (const f of findings) {
+    const t = f.slotTarget;
+    if ((t.kind !== 'gear' && t.kind !== 'crest') || t.heroIndex !== heroIndex) continue;
+    const rep = f.replacements[0];
+    lines.push({
+      id: f.id,
+      severity: f.severity,
+      textUa: rep
+        ? `${f.currentItemName} → ${rep.name}`
+        : f.titleUa,
+      gainPct: rep?.impactDeltaPct,
+      apply: rep
+        ? { target: t, entityId: rep.entityId, labelUa: rep.name, ownedCopies: rep.ownedCopies }
+        : undefined,
+    });
+  }
+  for (const tip of tips) {
+    if (tip.heroIndex !== heroIndex) continue;
+    lines.push({ id: tip.id, severity: 'tip', textUa: tip.titleUa, gainPct: tip.gainPct });
+  }
+  const rank = { critical: 0, warning: 1, tip: 2 } as const;
+  lines.sort(
+    (a, b) => rank[a.severity] - rank[b.severity] || (b.gainPct ?? 0) - (a.gainPct ?? 0),
+  );
+  // keep the list sorted by gain inside the same severity, but cap to 3
+  return lines.slice(0, 3).sort((a, b) => (b.gainPct ?? 0) - (a.gainPct ?? 0));
 }
 
 function cloneSquad(squad: SquadLoadout): SquadLoadout {
@@ -453,6 +500,7 @@ export function diagnoseSquadLoadout(
   boss: BossDef,
   catalog: GameCatalog,
   accountBuffs?: AccountBuffs,
+  ownedRoster?: OwnedRoster,
 ): DiagnosticFinding[] {
   const baseEval = evaluateSquadAgainstBoss(squad, boss, catalog, accountBuffs);
   const findings: DiagnosticFinding[] = [];
@@ -636,6 +684,38 @@ export function diagnoseSquadLoadout(
             replacements: reps,
           });
         }
+      } else {
+        // Every other slot still gets its best role-compatible upgrade when worthwhile
+        const roleCompatibleRanked = ranked.filter((r) => {
+          if (r.isCurrent) return true;
+          const candDef = catalog.gear.find((x) => x.id === r.entityId);
+          return (
+            Boolean(candDef?.recommendedRoles.includes(heroDef.role)) &&
+            (r.survivesFullFight || !baseEval.survivesFullFight)
+          );
+        });
+        const preferTankEhp = frontlineDying || heroDef.role === 'Tank';
+        const reps = pickTopReplacements(roleCompatibleRanked, preferTankEhp, 'gear', otherGearId);
+        const hasWorthwhileGain =
+          reps.length > 0 &&
+          (reps[0].impactDeltaPct >= 1 ||
+            (heroDef.role === 'Tank' && reps[0].ehpDeltaPct >= 8));
+        if (hasWorthwhileGain) {
+          const gainText =
+            reps[0].impactDeltaPct >= 1
+              ? `до +${reps[0].impactDeltaPct.toFixed(1)}% додаткового урону за бій`
+              : `до +${Math.round(reps[0].ehpDeltaPct)}% живучості (EHP) передньої лінії`;
+          findings.push({
+            id: `upgrade-gear-${hIdx}-${gIdx}`,
+            severity: 'tip',
+            slotTarget,
+            heroNameUa,
+            currentItemName: gearDef.name,
+            titleUa: `${heroNameUa}: можна підсилити «${gearDef.name}»`,
+            reasonUa: `Найкраща профільна заміна дає ${gainText} проти «${boss.nameUa}».`,
+            replacements: reps,
+          });
+        }
       }
     }
 
@@ -693,6 +773,34 @@ export function diagnoseSquadLoadout(
           replacements: reps,
         });
       }
+    } else {
+      const roleCompatibleCrests = rankedCrests.filter((r) => {
+        if (r.isCurrent) return true;
+        const cDef = catalog.crests.find((x) => x.id === r.entityId);
+        return Boolean(cDef?.recommendedRoles.includes(heroDef.role));
+      });
+      const preferTankEhp = frontlineDying || heroDef.role === 'Tank';
+      const reps = pickTopReplacements(roleCompatibleCrests, preferTankEhp, 'crest');
+      const hasWorthwhileGain =
+        reps.length > 0 &&
+        (reps[0].impactDeltaPct >= 1 ||
+          (heroDef.role === 'Tank' && reps[0].ehpDeltaPct >= 8));
+      if (hasWorthwhileGain) {
+        const gainText =
+          reps[0].impactDeltaPct >= 1
+            ? `до +${reps[0].impactDeltaPct.toFixed(1)}% додаткового урону за бій`
+            : `до +${Math.round(reps[0].ehpDeltaPct)}% живучості (EHP) танка`;
+        findings.push({
+          id: `upgrade-crest-${hIdx}`,
+          severity: 'tip',
+          slotTarget: crestTarget,
+          heroNameUa,
+          currentItemName: crestDef.name,
+          titleUa: `${heroNameUa}: можна покращити крест «${crestDef.name}»`,
+          reasonUa: `Кращий профільний крест дає ${gainText}.`,
+          replacements: reps,
+        });
+      }
     }
   }
 
@@ -742,6 +850,23 @@ export function diagnoseSquadLoadout(
 
   const severityOrder = { critical: 0, warning: 1, tip: 2 };
   findings.sort((a, b) => severityOrder[a.severity] - severityOrder[b.severity]);
+
+  if (ownedRoster) {
+    for (const f of findings) {
+      const kind = f.slotTarget.kind;
+      for (const rep of f.replacements) {
+        if (kind === 'gear') {
+          rep.ownedCopies = ownedRoster.sandboxUnlimitedGear
+            ? 99
+            : (ownedRoster.gearCopies[rep.entityId] ?? 0);
+        } else if (kind === 'pet') {
+          rep.ownedCopies = ownedRoster.ownedPets[rep.entityId] ? 1 : 0;
+        } else if (kind === 'petAmulet') {
+          rep.ownedCopies = ownedRoster.ownedAmulets[rep.entityId] ? 1 : 0;
+        }
+      }
+    }
+  }
   return findings;
 }
 
@@ -781,6 +906,27 @@ export function getTopSquadUpgrades(
           titleUa: `Заточити «${gDef.name}» (+${eq.upgradeLevel} → +10) на ${heroName}`,
           detailUa: `Дублікати з ${gDef.dropSourceUa}`,
           gainPct,
+          heroIndex: hIdx,
+        });
+      }
+    }
+
+    // 1b. Limit Break +1 for this hero
+    if (slot.limitBreak < 5) {
+      const nextSquad = cloneSquad(squad);
+      nextSquad.heroes[hIdx] = { ...slot, limitBreak: slot.limitBreak + 1 };
+      const nextEval = evaluateSquadAgainstBoss(nextSquad, boss, catalog, accountBuffs);
+      const gainPct = pctDelta(
+        nextEval.practicalTotalBossDamage,
+        baseEval.practicalTotalBossDamage,
+      );
+      if (gainPct >= 1) {
+        tips.push({
+          id: `limit-break-${hIdx}`,
+          titleUa: `Limit Break ${heroName}: LB +${slot.limitBreak} → +${slot.limitBreak + 1}`,
+          detailUa: 'Кожен рівень LB дає +10% статів (копії героя з призивів)',
+          gainPct,
+          heroIndex: hIdx,
         });
       }
     }
@@ -801,6 +947,7 @@ export function getTopSquadUpgrades(
           titleUa: `Пробудити ${hDef.name} → ${hDef.awakenedName} (Lv.80)`,
           detailUa: `Вартість: ${hDef.awakeningCostUa ?? 'Awakening Stones'}`,
           gainPct,
+          heroIndex: hIdx,
         });
       }
     }
@@ -830,5 +977,5 @@ export function getTopSquadUpgrades(
   }
 
   tips.sort((a, b) => b.gainPct - a.gainPct);
-  return tips.slice(0, 3);
+  return tips.slice(0, 12);
 }

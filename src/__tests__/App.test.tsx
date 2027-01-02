@@ -14,11 +14,18 @@ describe('App v2.0 — Tactical Command Deck, My Roster Auto-Builder, Blueprints
     expect(screen.getByRole('heading', { name: /Передня лінія/i })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /Задня лінія/i })).toBeInTheDocument();
 
-    // Starter squad & Pet + Amulet rendered
+    // Starter squad & Pet + Amulet rendered, plus per-hero advice & DiagnosticsPanel hero filter tabs
     expect(screen.getAllByText(/Guardian Overseer/i).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/Soul King/i).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/Ten-Tails/i).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/Beast Chakra Charm/i).length).toBeGreaterThan(0);
+    expect(
+      screen.getAllByText(/Поради для цього героя|Екіпіровка та крест цього героя вже оптимальні/i)
+        .length,
+    ).toBe(4);
+    expect(
+      screen.getByRole('tablist', { name: /Фільтр порад по героях/i }),
+    ).toBeInTheDocument();
 
     // Switching difficulty from Abyss to Normal visibly updates Boss Armor %, Tank Safety Margin, and Boss HP kill readout
     const abyssArmorText = screen.getByText(/Броня боса:/i).textContent;
@@ -55,6 +62,10 @@ describe('App v2.0 — Tactical Command Deck, My Roster Auto-Builder, Blueprints
 
     fireEvent.click(screen.getByRole('button', { name: /Мій Бокс та Автозбірка/i }));
     expect(screen.getByText(/Автозбір найкращої команди з ваших героїв/i)).toBeInTheDocument();
+
+    const lbSelect = screen.getByLabelText(/Limit Break Pure-White Devil/i) as HTMLSelectElement;
+    fireEvent.change(lbSelect, { target: { value: '3' } });
+    expect(lbSelect.value).toBe('3');
 
     const buildBtn = screen.getByRole('button', {
       name: /Зібрати топ-команду під поточний режим/i,

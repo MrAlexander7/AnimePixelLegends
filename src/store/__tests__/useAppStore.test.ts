@@ -396,6 +396,31 @@ describe('useAppStore & sanitizeSquadAgainstCatalog', () => {
     expect(normalEval.estimatedKillTimeSec!).toBeLessThan(abyssEval.estimatedKillTimeSec!);
   });
 
+  it('stores per-hero Limit Break in My Box (clamped 0..5, marks hero owned) and keeps it on toggles and JSON round-trip', () => {
+    const { result } = renderHook(() => useAppStore());
+
+    act(() => {
+      result.current.setOwnedHeroLimitBreak('sorcerer-king', 9);
+    });
+    expect(result.current.ownedRoster.heroes['sorcerer-king']?.owned).toBe(true);
+    expect(result.current.ownedRoster.heroes['sorcerer-king']?.limitBreak).toBe(5);
+
+    act(() => {
+      result.current.setOwnedHeroLimitBreak('sorcerer-king', 3);
+      result.current.toggleOwnedHeroAwakened('sorcerer-king');
+    });
+    expect(result.current.ownedRoster.heroes['sorcerer-king']?.limitBreak).toBe(3);
+
+    const json = result.current.exportStateJson();
+    act(() => {
+      result.current.setOwnedHeroLimitBreak('sorcerer-king', 0);
+    });
+    act(() => {
+      expect(result.current.importStateJson(json).ok).toBe(true);
+    });
+    expect(result.current.ownedRoster.heroes['sorcerer-king']?.limitBreak).toBe(3);
+  });
+
   it('seamlessly migrates legacy saved gear and food IDs to canonical Update 5 English item IDs', () => {
     const { result } = renderHook(() => useAppStore());
 

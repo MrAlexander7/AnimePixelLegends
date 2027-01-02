@@ -83,7 +83,7 @@ export const DEFAULT_STARTER_SQUAD: SquadLoadout = {
 };
 
 export function createDefaultOwnedRoster(squad: SquadLoadout = DEFAULT_STARTER_SQUAD): OwnedRoster {
-  const heroes: Record<string, { owned: boolean; awakened: boolean }> = {};
+  const heroes: OwnedRoster['heroes'] = {};
 
   // Seed common starter Rare/Epic Team-Up heroes + whatever is currently equipped in the squad
   const starterOwnedIds = new Set<string>([
@@ -108,7 +108,11 @@ export function createDefaultOwnedRoster(squad: SquadLoadout = DEFAULT_STARTER_S
   }
   for (const slot of squad.heroes) {
     if (slot.heroId) {
-      heroes[slot.heroId] = { owned: true, awakened: slot.awakened };
+      heroes[slot.heroId] = {
+        owned: true,
+        awakened: slot.awakened,
+        ...(slot.limitBreak > 0 ? { limitBreak: slot.limitBreak } : {}),
+      };
     }
   }
 

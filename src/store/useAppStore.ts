@@ -552,6 +552,9 @@ function sanitizeOwnedRoster(
         heroes[hid] = {
           owned: Boolean(val.owned),
           awakened: Boolean(def.canAwaken && val.awakened),
+          ...(typeof val.limitBreak === 'number' && Number.isFinite(val.limitBreak) && val.limitBreak > 0
+            ? { limitBreak: Math.max(0, Math.min(5, Math.round(val.limitBreak))) }
+            : {}),
         };
       }
     }
@@ -982,6 +985,7 @@ export function useAppStore() {
               awakened: nextOwned
                 ? Boolean(cur?.awakened ?? (def.rarity === 'Rare' || def.rarity === 'Epic'))
                 : false,
+              ...(nextOwned && cur?.limitBreak ? { limitBreak: cur.limitBreak } : {}),
             },
           },
         },
@@ -1004,6 +1008,31 @@ export function useAppStore() {
             [heroId]: {
               owned: true,
               awakened: !cur?.awakened,
+              ...(cur?.limitBreak ? { limitBreak: cur.limitBreak } : {}),
+            },
+          },
+        },
+      };
+    });
+  }, []);
+
+  const setOwnedHeroLimitBreak = useCallback((heroId: string, limitBreak: number) => {
+    setState((prev) => {
+      const cat = mergeCatalog(DEFAULT_CATALOG, prev.customEntities);
+      const def = cat.heroes.find((h) => h.id === heroId);
+      if (!def) return prev;
+      const lb = Math.max(0, Math.min(5, Math.round(Number.isFinite(limitBreak) ? limitBreak : 0)));
+      const cur = prev.ownedRoster.heroes[heroId];
+      return {
+        ...prev,
+        ownedRoster: {
+          ...prev.ownedRoster,
+          heroes: {
+            ...prev.ownedRoster.heroes,
+            [heroId]: {
+              owned: true,
+              awakened: Boolean(cur?.awakened),
+              ...(lb > 0 ? { limitBreak: lb } : {}),
             },
           },
         },
@@ -1016,25 +1045,37 @@ export function useAppStore() {
       setState((prev) => {
         const cat = mergeCatalog(DEFAULT_CATALOG, prev.customEntities);
         const heroes: OwnedRoster['heroes'] = {};
+        const keepLb = (hid: string, fallback = 0) => {
+          const lb = prev.ownedRoster.heroes[hid]?.limitBreak ?? fallback;
+          return lb > 0 ? { limitBreak: lb } : {};
+        };
         if (mode === 'all') {
           for (const h of cat.heroes) {
-            heroes[h.id] = { owned: true, awakened: h.canAwaken };
+            heroes[h.id] = { owned: true, awakened: h.canAwaken, ...keepLb(h.id) };
           }
         } else if (mode === 'f2p_rare_leg') {
           for (const h of cat.heroes) {
             if (h.rarity === 'Rare' || h.rarity === 'Epic' || h.rarity === 'Legendary' || h.id === 'krampus') {
-              heroes[h.id] = { owned: true, awakened: h.canAwaken };
+              heroes[h.id] = { owned: true, awakened: h.canAwaken, ...keepLb(h.id) };
             }
           }
           for (const slot of prev.squad.heroes) {
             if (slot.heroId) {
-              heroes[slot.heroId] = { owned: true, awakened: slot.awakened };
+              heroes[slot.heroId] = {
+                owned: true,
+                awakened: slot.awakened,
+                ...keepLb(slot.heroId, slot.limitBreak),
+              };
             }
           }
         } else if (mode === 'clear_except_squad') {
           for (const slot of prev.squad.heroes) {
             if (slot.heroId) {
-              heroes[slot.heroId] = { owned: true, awakened: slot.awakened };
+              heroes[slot.heroId] = {
+                owned: true,
+                awakened: slot.awakened,
+                ...keepLb(slot.heroId, slot.limitBreak),
+              };
             }
           }
         }
@@ -1429,6 +1470,7 @@ export function useAppStore() {
     toggleBossImmunity,
     toggleOwnedHero,
     toggleOwnedHeroAwakened,
+  setOwnedHeroLimitBreak,
     bulkSetOwnedHeroes,
     setOwnedGearCopies,
     toggleOwnedPet,

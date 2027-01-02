@@ -302,7 +302,7 @@ export interface OwnedRoster {
   targetCrestTier: 'Legendary' | 'Mythic' | 'Secret';
   defaultGearGrade: RollGrade;
   defaultGearLevel: number;
-  heroes: Record<string, { owned: boolean; awakened: boolean }>;
+  heroes: Record<string, { owned: boolean; awakened: boolean; limitBreak?: number }>;
   gearCopies: Record<string, number>; // 0..4 physical copies
   ownedPets: Record<string, boolean>;
   ownedAmulets: Record<string, boolean>;
