@@ -19,15 +19,21 @@ import { PresetsModal } from './components/PresetsModal';
 import { SlotRankerModal } from './components/SlotRankerModal';
 import { TeamUpBanner } from './components/TeamUpBanner';
 import { WikiCodexView } from './components/WikiCodexView';
-import { diagnoseSquadLoadout, getTopSquadUpgrades, collectHeroAdvice } from './engine/advisorEngine';
+import {
+  collectHeroAdvice,
+  diagnoseSquadLoadout,
+  getTopSquadUpgrades,
+} from './engine/advisorEngine';
 import { evaluateSquadAgainstBoss } from './engine/combatEngine';
+import { I18nProvider, LOCALES, useI18n } from './i18n';
 import { useAppStore } from './store/useAppStore';
 import type { SlotTarget } from './types/game';
 
 type ActiveView = 'deck' | 'roster' | 'blueprints' | 'codex';
 
-export default function App() {
+function AppContent() {
   const store = useAppStore();
+  const { locale, setLocale, t } = useI18n();
   const [activeView, setActiveView] = useState<ActiveView>('deck');
   const [pickerTarget, setPickerTarget] = useState<SlotTarget | null>(null);
   const [showCustomModal, setShowCustomModal] = useState(false);
@@ -52,8 +58,16 @@ export default function App() {
         store.effectiveCatalog,
         store.accountBuffs,
         store.ownedRoster,
+        locale,
       ),
-    [store.accountBuffs, store.activeBoss, store.effectiveCatalog, store.ownedRoster, store.squad],
+    [
+      locale,
+      store.accountBuffs,
+      store.activeBoss,
+      store.effectiveCatalog,
+      store.ownedRoster,
+      store.squad,
+    ],
   );
 
   const attentionCount = findings.filter((f) => f.severity !== 'tip').length;
@@ -65,117 +79,142 @@ export default function App() {
         store.activeBoss,
         store.effectiveCatalog,
         store.accountBuffs,
+        locale,
       ),
-    [store.accountBuffs, store.activeBoss, store.effectiveCatalog, store.squad],
+    [locale, store.accountBuffs, store.activeBoss, store.effectiveCatalog, store.squad],
   );
 
   return (
-    <div className="min-h-screen bg-[#0B101B] text-[#F1F5F9]">
-      {/* Tactical Command Deck Header */}
-      <header className="border-b border-[#263554] bg-[#131B2E]">
-        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-4 px-4 py-3.5 sm:px-6">
+    <div className="min-h-screen bg-[#0D0F13] text-[#F1F5F9]">
+      {/* Calm Obsidian Top Bar */}
+      <header className="sticky top-0 z-30 border-b border-white/[0.08] bg-[#14171E]/95 backdrop-blur-md">
+        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <div className="flex items-center gap-3">
-            <span className="h-3 w-3 rounded-sm bg-[#F59E0B]" aria-hidden="true" />
+            <span className="h-2.5 w-2.5 rounded-sm bg-[#F59E0B]" aria-hidden="true" />
             <div>
-              <h1 className="font-display text-sm font-semibold text-[#F1F5F9] sm:text-base">
-                Anime Pixel Legends — Тактичний Командний Центр v2.0
+              <h1 className="font-brand text-sm font-semibold tracking-tight text-[#F1F5F9] sm:text-[15px]">
+                {t.brandTitle}
               </h1>
-              <p className="text-xs text-[#9FB0C7]">
-                Усі 108 героїв (Патч 26.12) · 26 Team-Ups · Автозбір із «Мого Боксу» · Рейди,
-                Elemental Rush і PvP
-              </p>
+              <p className="text-xs text-[#94A3B8]">{t.brandSubtitle}</p>
             </div>
           </div>
 
-          <nav aria-label="Головна навігація" className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setActiveView('deck')}
-              className={`inline-flex min-h-11 items-center gap-2 rounded-xl px-3.5 text-xs font-semibold transition-colors ${
-                activeView === 'deck'
-                  ? 'bg-[#F59E0B] text-[#0B101B]'
-                  : 'border border-[#263554] bg-[#0B101B] text-[#9FB0C7] hover:text-[#F1F5F9]'
-              }`}
+          <div className="flex flex-wrap items-center gap-2">
+            <nav aria-label={t.navAria} className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setActiveView('deck')}
+                className={`inline-flex min-h-10 items-center gap-2 rounded-xl px-3.5 text-xs font-semibold transition-colors ${
+                  activeView === 'deck'
+                    ? 'bg-[#F59E0B] text-[#0D0F13]'
+                    : 'bg-[#1B1F28] text-[#94A3B8] hover:text-[#F1F5F9]'
+                }`}
+              >
+                <Swords size={14} strokeWidth={1.75} aria-hidden="true" />
+                <span>{t.navDeck}</span>
+                {attentionCount > 0 && (
+                  <span
+                    className={`font-mono-num rounded-md px-1.5 py-0.5 text-[11px] font-bold ${
+                      activeView === 'deck'
+                        ? 'bg-[#0D0F13]/20 text-[#0D0F13]'
+                        : 'bg-[#F59E0B]/15 text-[#FCD34D]'
+                    }`}
+                  >
+                    {attentionCount}
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveView('roster')}
+                className={`inline-flex min-h-10 items-center gap-2 rounded-xl px-3.5 text-xs font-semibold transition-colors ${
+                  activeView === 'roster'
+                    ? 'bg-[#F59E0B] text-[#0D0F13]'
+                    : 'bg-[#1B1F28] text-[#94A3B8] hover:text-[#F1F5F9]'
+                }`}
+              >
+                <Wand2 size={14} strokeWidth={1.75} aria-hidden="true" />
+                <span>{t.navRoster}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveView('blueprints')}
+                className={`inline-flex min-h-10 items-center gap-2 rounded-xl px-3.5 text-xs font-semibold transition-colors ${
+                  activeView === 'blueprints'
+                    ? 'bg-[#F59E0B] text-[#0D0F13]'
+                    : 'bg-[#1B1F28] text-[#94A3B8] hover:text-[#F1F5F9]'
+                }`}
+              >
+                <Layers size={14} strokeWidth={1.75} aria-hidden="true" />
+                <span>{t.navBlueprints}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveView('codex')}
+                className={`inline-flex min-h-10 items-center gap-2 rounded-xl px-3.5 text-xs font-semibold transition-colors ${
+                  activeView === 'codex'
+                    ? 'bg-[#F59E0B] text-[#0D0F13]'
+                    : 'bg-[#1B1F28] text-[#94A3B8] hover:text-[#F1F5F9]'
+                }`}
+              >
+                <BookOpen size={14} strokeWidth={1.75} aria-hidden="true" />
+                <span>{t.navCodex}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowCustomModal(true)}
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-white/[0.08] bg-transparent px-3 text-xs font-medium text-[#94A3B8] transition-colors hover:bg-[#1B1F28] hover:text-[#F1F5F9]"
+              >
+                <Plus size={14} strokeWidth={1.75} aria-hidden="true" />
+                <span>{t.navCustom}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowPresetsModal(true)}
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-white/[0.08] bg-transparent px-3 text-xs font-medium text-[#94A3B8] transition-colors hover:bg-[#1B1F28] hover:text-[#F1F5F9]"
+              >
+                <FolderKanban size={14} strokeWidth={1.75} aria-hidden="true" />
+                <span>
+                  {t.navPresets} ({store.savedPresets.length})
+                </span>
+              </button>
+            </nav>
+
+            {/* Segmented UA | EN | RU Language Switcher */}
+            <div
+              role="group"
+              aria-label={t.langGroupAria}
+              className="inline-flex items-center rounded-xl border border-white/[0.08] bg-[#0D0F13] p-1"
             >
-              <Swords size={15} strokeWidth={1.75} aria-hidden="true" />
-              <span>Командний Центр</span>
-              {attentionCount > 0 && (
-                <span
-                  className={`font-mono-num rounded-md px-1.5 py-0.5 text-[11px] font-bold ${
-                    activeView === 'deck'
-                      ? 'bg-[#0B101B]/20 text-[#0B101B]'
-                      : 'bg-[#F59E0B]/20 text-[#FCD34D]'
+              {LOCALES.map((loc) => (
+                <button
+                  key={loc.id}
+                  type="button"
+                  aria-pressed={locale === loc.id}
+                  onClick={() => setLocale(loc.id)}
+                  className={`min-h-8 rounded-lg px-2.5 text-xs font-semibold transition-colors ${
+                    locale === loc.id
+                      ? 'bg-[#1B1F28] text-[#F1F5F9] shadow-sm'
+                      : 'text-[#94A3B8] hover:text-[#F1F5F9]'
                   }`}
                 >
-                  {attentionCount}
-                </span>
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveView('roster')}
-              className={`inline-flex min-h-11 items-center gap-2 rounded-xl px-3.5 text-xs font-semibold transition-colors ${
-                activeView === 'roster'
-                  ? 'bg-[#F59E0B] text-[#0B101B]'
-                  : 'border border-[#263554] bg-[#0B101B] text-[#9FB0C7] hover:text-[#F1F5F9]'
-              }`}
-            >
-              <Wand2 size={15} strokeWidth={1.75} aria-hidden="true" />
-              <span>Мій Бокс та Автозбірка</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveView('blueprints')}
-              className={`inline-flex min-h-11 items-center gap-2 rounded-xl px-3.5 text-xs font-semibold transition-colors ${
-                activeView === 'blueprints'
-                  ? 'bg-[#F59E0B] text-[#0B101B]'
-                  : 'border border-[#263554] bg-[#0B101B] text-[#9FB0C7] hover:text-[#F1F5F9]'
-              }`}
-            >
-              <Layers size={15} strokeWidth={1.75} aria-hidden="true" />
-              <span>Готові Мета-Шаблони</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveView('codex')}
-              className={`inline-flex min-h-11 items-center gap-2 rounded-xl px-3.5 text-xs font-semibold transition-colors ${
-                activeView === 'codex'
-                  ? 'bg-[#F59E0B] text-[#0B101B]'
-                  : 'border border-[#263554] bg-[#0B101B] text-[#9FB0C7] hover:text-[#F1F5F9]'
-              }`}
-            >
-              <BookOpen size={15} strokeWidth={1.75} aria-hidden="true" />
-              <span>База спорядження та героїв (Вікі)</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowCustomModal(true)}
-              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[#263554] bg-[#0B101B] px-3 text-xs font-medium text-[#9FB0C7] hover:text-[#F1F5F9]"
-            >
-              <Plus size={15} strokeWidth={1.75} aria-hidden="true" />
-              <span>Своя річ</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowPresetsModal(true)}
-              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[#263554] bg-[#0B101B] px-3 text-xs font-medium text-[#9FB0C7] hover:text-[#F1F5F9]"
-            >
-              <FolderKanban size={15} strokeWidth={1.75} aria-hidden="true" />
-              <span>Пресети ({store.savedPresets.length})</span>
-            </button>
-          </nav>
+                  {loc.label}
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
       </header>
 
       {/* Main Workspace */}
       <main className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6">
         {activeView === 'deck' && (
-          <div className="flex flex-col gap-5">
+          <div className="flex flex-col gap-6">
             <ModeCommandHeader
               bosses={store.effectiveCatalog.bosses}
               activeBossId={store.activeBossId}
@@ -189,7 +228,7 @@ export default function App() {
               onUpdateOverrides={store.updateBossOverrides}
               onToggleBossImmunity={store.toggleBossImmunity}
               onUpdateAccountBuffs={store.updateAccountBuffs}
-              onAutoBuildMonoTeam={() => store.runAutoBuildTeam()}
+              onAutoBuildMonoTeam={() => store.runAutoBuildTeam(locale)}
             />
 
             <TeamUpBanner
@@ -204,10 +243,10 @@ export default function App() {
             />
 
             {/* Signature 2x2 Tactical Formation Board: Front Row (Slots 1-2) & Back Row (Slots 3-4) */}
-            <section className="flex flex-col gap-5">
+            <section className="flex flex-col gap-6">
               {/* Front Row Zone */}
-              <div className="rounded-2xl border border-[#F59E0B]/35 bg-[#131B2E]/60 p-4">
-                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="rounded-2xl border border-white/[0.08] bg-[#14171E] p-5">
+                <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <Shield
                       size={16}
@@ -215,13 +254,11 @@ export default function App() {
                       aria-hidden="true"
                       className="text-[#F59E0B]"
                     />
-                    <h2 className="font-display text-xs font-semibold tracking-wide text-[#FCD34D] sm:text-sm">
-                      Передня лінія (Слоти 1–2 · Приймають удар ворогів першими)
+                    <h2 className="font-display text-sm font-semibold text-[#F1F5F9]">
+                      {t.frontRowHeading}
                     </h2>
                   </div>
-                  <span className="text-xs text-[#9FB0C7]">
-                    Ставте сюди Танка та бійців ближнього бою
-                  </span>
+                  <span className="text-xs text-[#94A3B8]">{t.frontRowSub}</span>
                 </div>
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                   {([0, 1] as const).map((idx) => {
@@ -243,7 +280,9 @@ export default function App() {
                         }
                         onOpenSlotPicker={setPickerTarget}
                         advice={collectHeroAdvice(findings, topUpgrades, idx)}
-                        onApplyAdvice={(target, entityId) => store.equipSlotEntity(target, entityId)}
+                        onApplyAdvice={(target, entityId) =>
+                          store.equipSlotEntity(target, entityId)
+                        }
                       />
                     );
                   })}
@@ -251,8 +290,8 @@ export default function App() {
               </div>
 
               {/* Back Row Zone */}
-              <div className="rounded-2xl border border-[#263554] bg-[#131B2E]/60 p-4">
-                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="rounded-2xl border border-white/[0.08] bg-[#14171E] p-5">
+                <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <Swords
                       size={16}
@@ -260,13 +299,11 @@ export default function App() {
                       aria-hidden="true"
                       className="text-[#38BDF8]"
                     />
-                    <h2 className="font-display text-xs font-semibold tracking-wide text-[#7DD3FC] sm:text-sm">
-                      Задня лінія (Слоти 3–4 · Захищений беклайн)
+                    <h2 className="font-display text-sm font-semibold text-[#F1F5F9]">
+                      {t.backRowHeading}
                     </h2>
                   </div>
-                  <span className="text-xs text-[#9FB0C7]">
-                    Безпечна зона для крихких Ranged керрі та Сапортів
-                  </span>
+                  <span className="text-xs text-[#94A3B8]">{t.backRowSub}</span>
                 </div>
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                   {([2, 3] as const).map((idx) => {
@@ -288,7 +325,9 @@ export default function App() {
                         }
                         onOpenSlotPicker={setPickerTarget}
                         advice={collectHeroAdvice(findings, topUpgrades, idx)}
-                        onApplyAdvice={(target, entityId) => store.equipSlotEntity(target, entityId)}
+                        onApplyAdvice={(target, entityId) =>
+                          store.equipSlotEntity(target, entityId)
+                        }
                       />
                     );
                   })}
@@ -329,7 +368,7 @@ export default function App() {
             onTogglePet={store.toggleOwnedPet}
             onToggleAmulet={store.toggleOwnedAmulet}
             onUpdateRosterOptions={store.updateRosterOptions}
-            onRunAutoBuild={store.runAutoBuildTeam}
+            onRunAutoBuild={() => store.runAutoBuildTeam(locale)}
             onJumpToDeck={() => setActiveView('deck')}
           />
         )}
@@ -392,5 +431,13 @@ export default function App() {
         />
       )}
     </div>
+  );
+}
+
+export default function App() {
+  return (
+    <I18nProvider>
+      <AppContent />
+    </I18nProvider>
   );
 }

@@ -143,7 +143,24 @@ describe('DEFAULT_CATALOG v2.0 integrity (108+ Heroes, 26 Team-Ups, 115+ Gear, A
     expect(DEFAULT_CATALOG.gear.length).toBeGreaterThanOrEqual(115);
     expect(new Set(DEFAULT_CATALOG.gear.map((g) => g.id)).size).toBe(DEFAULT_CATALOG.gear.length);
     expect(DEFAULT_CATALOG.crests).toHaveLength(14);
-    expect(DEFAULT_CATALOG.pets.length).toBeGreaterThanOrEqual(22);
+    expect(DEFAULT_CATALOG.pets.length).toBeGreaterThanOrEqual(29);
+    const petNames = new Set(DEFAULT_CATALOG.pets.map((p) => p.name));
+    for (const winterPet of [
+      'Aurora Wolf',
+      'Glacier Serpent',
+      'Frost Mammoth',
+      'Blizzard Owl',
+      'Icebreaker Ox',
+      'Snowfang Tiger',
+      'Sleigh Deer',
+      'Drift Hare',
+      'Reaper Raven',
+      'Frost Chimera',
+      'Wish Dragon',
+      'Ten-Tails',
+    ]) {
+      expect(petNames.has(winterPet)).toBe(true);
+    }
     expect(DEFAULT_CATALOG.petAmulets.length).toBeGreaterThanOrEqual(12);
     expect(DEFAULT_CATALOG.kitchenFoods).toHaveLength(10);
     expect(DEFAULT_CATALOG.blueprints.length).toBeGreaterThanOrEqual(8);

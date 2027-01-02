@@ -13,6 +13,13 @@ import type {
   SquadLoadout,
   TeamUpDef,
 } from '../types/game';
+import type { Locale } from '../i18n/types';
+import {
+  getElementLabel,
+  localizeBoss,
+  localizeHero,
+  uaToRu,
+} from '../i18n/catalogLocalizer';
 import {
   evaluateSquadAgainstBoss,
   getElementMultiplier,
@@ -482,7 +489,11 @@ export function autoBuildBestTeam(
   boss: BossDef,
   catalog: GameCatalog,
   accountBuffs?: AccountBuffs,
+  locale: Locale = 'ua',
 ): AutoBuildResult {
+  const tx = (ua: string, en: string, ru?: string) =>
+    locale === 'en' ? en : locale === 'ru' ? (ru ?? uaToRu(ua)) : ua;
+  const bossLoc = localizeBoss(boss, locale);
   const teamUps = catalog.teamUps ?? [];
   const allowedRarities = CREST_MAX_ORDER[ownedRoster.targetCrestTier] ?? CREST_MAX_ORDER.Mythic;
   const allowedCrests = catalog.crests.filter((c) => allowedRarities.has(c.rarity));
@@ -495,11 +506,19 @@ export function autoBuildBestTeam(
 
   let missingElementWarningUa: string | undefined;
   if (boss.requiredCounterElement && eligibleHeroes.length < 4) {
-    const reqElUa = ELEMENT_UA[boss.requiredCounterElement];
+    const reqEl = getElementLabel(boss.requiredCounterElement, locale);
     missingElementWarningUa =
       eligibleHeroes.length === 0
-        ? `Домен «${boss.nameUa}» пускає ТІЛЬКИ героїв стихії ${reqElUa} (${boss.requiredCounterElement}), але в «Моєму Боксі» не відмічено жодного героя цієї стихії.`
-        : `Домен «${boss.nameUa}» пускає ТІЛЬКИ стихію ${reqElUa} (${boss.requiredCounterElement}). У вашому боксі знайдено ${eligibleHeroes.length} із 4 героїв цієї стихії — решта слотів залишені порожніми без штрафних стихій.`;
+        ? tx(
+            `Домен «${boss.nameUa}» пускає ТІЛЬКИ героїв стихії ${ELEMENT_UA[boss.requiredCounterElement]} (${boss.requiredCounterElement}), але в «Моєму Боксі» не відмічено жодного героя цієї стихії.`,
+            `Domain "${bossLoc.name}" allows ONLY ${reqEl} heroes, but no ${reqEl} heroes are selected in My Box.`,
+            `Домен «${bossLoc.name}» пускает ТОЛЬКО героев стихии ${reqEl} (${boss.requiredCounterElement}), но в «Моём Боксе» не отмечено ни одного героя этой стихии.`,
+          )
+        : tx(
+            `Домен «${boss.nameUa}» пускає ТІЛЬКИ стихію ${ELEMENT_UA[boss.requiredCounterElement]} (${boss.requiredCounterElement}). У вашому боксі знайдено ${eligibleHeroes.length} із 4 героїв цієї стихії — решта слотів залишені порожніми без штрафних стихій.`,
+            `Domain "${bossLoc.name}" allows ONLY ${reqEl}. Found ${eligibleHeroes.length} of 4 heroes in your box — remaining slots left empty.`,
+            `Домен «${bossLoc.name}» пускает ТОЛЬКО стихию ${reqEl} (${boss.requiredCounterElement}). В вашем боксе найдено ${eligibleHeroes.length} из 4 героев этой стихии — остальные слоты оставлены пустыми.`,
+          );
   }
 
   // Pre-pick best owned Pet & Amulet quickly
@@ -516,7 +535,7 @@ export function autoBuildBestTeam(
   if (eligibleHeroes.length === 0) {
     const emptySquad: SquadLoadout = {
       id: 'auto-built-squad',
-      name: `Автозбірка: ${boss.name}`,
+      name: tx(`Автозбірка: ${boss.name}`, `Auto-Build: ${boss.name}`, `Автосборка: ${boss.name}`),
       heroes: [
         makeEmptyHeroSlot(),
         makeEmptyHeroSlot(),
@@ -547,12 +566,29 @@ export function autoBuildBestTeam(
       squad: emptySquad,
       evaluation,
       reasonsUa: [
-        missingElementWarningUa ?? 'У «Моєму Боксі» поки не вибрано жодного героя.',
+        missingElementWarningUa ??
+          tx(
+            'У «Моєму Боксі» поки не вибрано жодного героя.',
+            'No heroes selected in My Box yet.',
+            'В «Моём Боксе» пока не выбрано ни одного героя.',
+          ),
       ],
       farmNextStepsUa: [
-        `Відмітьте наявних героїв у вкладці «Мій Бокс» або вибийте базових героїв під цей режим (${recommendedStarters}).`,
-        'Увімкніть швидкий пресет «Відмітити F2P Rare–Legendary» для миттєвого стартового розрахунку.',
-        'Додайте наявне спорядження або увімкніть режим «Пісочниця без ліміту копій» для тестування ендгейм-білдів.',
+        tx(
+          `Відмітьте наявних героїв у вкладці «Мій Бокс» або вибийте базових героїв під цей режим (${recommendedStarters}).`,
+          `Mark your owned heroes in My Box or summon starter units for this mode (${recommendedStarters}).`,
+          `Отметьте имеющихся героев во вкладке «Мой Бокс» или выбейте базовых героев под этот режим (${recommendedStarters}).`,
+        ),
+        tx(
+          'Увімкніть швидкий пресет «Відмітити F2P Rare–Legendary» для миттєвого стартового розрахунку.',
+          'Click the "Mark F2P Rare–Legendary" quick preset for an instant starter calculation.',
+          'Включите быстрый пресет «Отметить F2P Rare–Legendary» для мгновенного стартового расчёта.',
+        ),
+        tx(
+          'Додайте наявне спорядження або увімкніть режим «Пісочниця без ліміту копій» для тестування ендгейм-білдів.',
+          'Add your owned gear or enable "Sandbox unlimited copies" to test endgame builds.',
+          'Добавьте имеющееся снаряжение или включите режим «Песочница без лимита копий» для теста эндгейм-билдов.',
+        ),
       ],
       ...(missingElementWarningUa ? { missingElementWarningUa } : {}),
     };
@@ -890,19 +926,28 @@ export function autoBuildBestTeam(
     }
   }
 
-  const winningSquad = bestSquad!;
+  const winningSquad: SquadLoadout = {
+    ...bestSquad!,
+    name: tx(`Автозбірка: ${boss.name}`, `Auto-Build: ${boss.name}`, `Автосборка: ${boss.name}`),
+  };
   const winningEval = bestEval!;
 
-  // Build Ukrainian tactical explanation (reasonsUa)
+  // Build localized tactical explanation (reasonsUa)
   const reasonsUa: string[] = [];
   if (missingElementWarningUa) {
     reasonsUa.push(missingElementWarningUa);
   }
   if (winningEval.activeTeamUps.length > 0) {
     const bondLabels = winningEval.activeTeamUps
-      .map((b) => `«${b.name}» (+${b.bonusStats.atkPct ?? 0}% ATK)`)
+      .map((b) => `"${b.name}" (+${b.bonusStats.atkPct ?? 0}% ATK)`)
       .join(', ');
-    reasonsUa.push(`Активовано командну зв’язку Team-Up: ${bondLabels}.`);
+    reasonsUa.push(
+      tx(
+        `Активовано командну зв’язку Team-Up: ${bondLabels}.`,
+        `Active Team-Up bond: ${bondLabels}.`,
+        `Активирована командная связка Team-Up: ${bondLabels}.`,
+      ),
+    );
   }
 
   const frontNames = [winningEval.heroBreakdowns[0], winningEval.heroBreakdowns[1]]
@@ -917,32 +962,60 @@ export function autoBuildBestTeam(
   if (frontNames) {
     reasonsUa.push(
       backNames
-        ? `Тактична розстановка 2×2: передня лінія (${frontNames}) тримає основний удар ворогів, захищаючи беклайн (${backNames}).`
-        : `Передня лінія (${frontNames}) налаштована на максимальну витривалість під тиск боса.`,
+        ? tx(
+            `Тактична розстановка 2×2: передня лінія (${frontNames}) тримає основний удар ворогів, захищаючи беклайн (${backNames}).`,
+            `2×2 formation: Front Row (${frontNames}) absorbs incoming hits while protecting Back Row (${backNames}).`,
+            `Тактическая расстановка 2×2: передняя линия (${frontNames}) держит основной удар врагов, защищая бэклайн (${backNames}).`,
+          )
+        : tx(
+            `Передня лінія (${frontNames}) налаштована на максимальну витривалість під тиск боса.`,
+            `Front Row (${frontNames}) is tuned for maximum durability under boss pressure.`,
+            `Передняя линия (${frontNames}) настроена на максимальную выживаемость под давлением босса.`,
+          ),
     );
   }
 
   if (boss.mode === 'ArenaPvP' && winningEval.pvpMetrics) {
     reasonsUa.push(
-      `PvP фокус: перший ультимейт за ${winningEval.pvpMetrics.firstUltSec}с, стартовий 10с бурст ${Math.round(winningEval.pvpMetrics.opening10sBurst).toLocaleString('en-US')} та індекс контролю ${winningEval.pvpMetrics.controlScore}/100.`,
+      tx(
+        `PvP фокус: перший ультимейт за ${winningEval.pvpMetrics.firstUltSec}с, стартовий 10с бурст ${Math.round(winningEval.pvpMetrics.opening10sBurst).toLocaleString('en-US')} та індекс контролю ${winningEval.pvpMetrics.controlScore}/100.`,
+        `PvP focus: first ult in ${winningEval.pvpMetrics.firstUltSec}s, 10s opening burst ${Math.round(winningEval.pvpMetrics.opening10sBurst).toLocaleString('en-US')}, control index ${winningEval.pvpMetrics.controlScore}/100.`,
+        `PvP фокус: первый ультимейт за ${winningEval.pvpMetrics.firstUltSec}с, стартовый 10с бурст ${Math.round(winningEval.pvpMetrics.opening10sBurst).toLocaleString('en-US')} и индекс контроля ${winningEval.pvpMetrics.controlScore}/100.`,
+      ),
     );
   } else if (boss.mode === 'WorldBoss' && boss.lootBagMilestones) {
     reasonsUa.push(
-      `Прогноз на World Boss: команда вибиває ${winningEval.worldBossBagsReached} Loot Bags за ${boss.durationSec}с бою.`,
+      tx(
+        `Прогноз на World Boss: команда вибиває ${winningEval.worldBossBagsReached} Loot Bags за ${boss.durationSec}с бою.`,
+        `World Boss forecast: squad reaches ${winningEval.worldBossBagsReached} Loot Bags in ${boss.durationSec}s.`,
+        `Прогноз на World Boss: команда выбивает ${winningEval.worldBossBagsReached} Loot Bags за ${boss.durationSec}с боя.`,
+      ),
     );
   } else if (boss.requiredCounterElement) {
     reasonsUa.push(
-      `Усі вибрані бійці мають контр-стихію ${ELEMENT_UA[boss.requiredCounterElement]} (+25% шкоди) та враховують -50% порізку хілу домену.`,
+      tx(
+        `Усі вибрані бійці мають контр-стихію ${ELEMENT_UA[boss.requiredCounterElement]} (+25% шкоди) та враховують -50% порізку хілу домену.`,
+        `All picked units match the ${boss.requiredCounterElement} counter element (+25% DMG) and account for the domain's -50% healing cut.`,
+        `Все выбранные бойцы имеют контр-стихию ${getElementLabel(boss.requiredCounterElement, 'ru')} (+25% урона) и учитывают -50% порезку хила домена.`,
+      ),
     );
   } else {
     reasonsUa.push(
       winningEval.survivesFullFight
-        ? `Фронтлайн повністю витримує всі ${boss.durationSec}с бою без втрати DPS.`
-        : `Збірка балансує захисні слоти танка (прогноз життя ${Math.round(winningEval.expectedSurvivalSec)}с із ${boss.durationSec}с) та максимальний рейдовий DPS.`,
+        ? tx(
+            `Фронтлайн повністю витримує всі ${boss.durationSec}с бою без втрати DPS.`,
+            `Frontline survives the full ${boss.durationSec}s timer with zero DPS downtime.`,
+            `Фронтлайн полностью выдерживает все ${boss.durationSec}с боя без потери DPS.`,
+          )
+        : tx(
+            `Збірка балансує захисні слоти танка (прогноз життя ${Math.round(winningEval.expectedSurvivalSec)}с із ${boss.durationSec}с) та максимальний рейдовий DPS.`,
+            `Loadout balances tank durability (est. ${Math.round(winningEval.expectedSurvivalSec)}s of ${boss.durationSec}s) with peak raid DPS.`,
+            `Сборка балансирует защитные слоты танка (прогноз жизни ${Math.round(winningEval.expectedSurvivalSec)}с из ${boss.durationSec}с) и максимальный рейдовый DPS.`,
+          ),
     );
   }
 
-  // Build 3-step Ukrainian Farm Roadmap (farmNextStepsUa)
+  // Build 3-step localized Farm Roadmap (farmNextStepsUa)
   const farmNextStepsUa: string[] = [];
 
   const unawakenedHeroSlot = winningSquad.heroes.find((s) => {
@@ -952,22 +1025,36 @@ export function autoBuildBestTeam(
   });
   if (unawakenedHeroSlot?.heroId) {
     const h = catalog.heroes.find((x) => x.id === unawakenedHeroSlot.heroId)!;
+    const hLoc = localizeHero(h, locale);
     farmNextStepsUa.push(
-      `Пробудити ${h.name} → ${h.awakenedName} (Lv.80): ${h.awakeningCostUa ?? '6,000 Awakening Stones з постійних рейдів'}.`,
+      tx(
+        `Пробудити ${h.name} → ${h.awakenedName} (Lv.80): ${h.awakeningCostUa ?? '6,000 Awakening Stones з постійних рейдів'}.`,
+        `Awaken ${h.name} → ${h.awakenedName} (Lv.80): ${hLoc.awakeningCost ?? '6,000 Awakening Stones from permanent raids'}.`,
+        `Пробудить ${h.name} → ${h.awakenedName} (Lv.80): ${hLoc.awakeningCost ?? '6,000 Awakening Stones из постоянных рейдов'}.`,
+      ),
     );
   } else if (winningEval.nearMissTeamUps.length > 0) {
     const nm = winningEval.nearMissTeamUps[0];
     const missHero = catalog.heroes.find((h) => h.id === nm.missingHeroIds[0]);
     if (missHero) {
+      const mhLoc = localizeHero(missHero, locale);
       farmNextStepsUa.push(
-        `Додати ${missHero.name} (${missHero.dropSourceUa}), щоб закрити зв’язку «${nm.teamUp.name}» (+${nm.teamUp.bonusStats.atkPct ?? 0}% ATK).`,
+        tx(
+          `Додати ${missHero.name} (${missHero.dropSourceUa}), щоб закрити зв’язку «${nm.teamUp.name}» (+${nm.teamUp.bonusStats.atkPct ?? 0}% ATK).`,
+          `Add ${missHero.name} (${mhLoc.dropSource}) to unlock Team-Up "${nm.teamUp.name}" (+${nm.teamUp.bonusStats.atkPct ?? 0}% ATK).`,
+          `Добавить ${missHero.name} (${mhLoc.dropSource}), чтобы закрыть связку «${nm.teamUp.name}» (+${nm.teamUp.bonusStats.atkPct ?? 0}% ATK).`,
+        ),
       );
     }
   }
 
-  if (boss.notableDropsUa) {
+  if (bossLoc.notableDrops) {
     farmNextStepsUa.push(
-      `Цільовий фарм цього режиму (${boss.name}): ${boss.notableDropsUa}.`,
+      tx(
+        `Цільовий фарм цього режиму (${boss.name}): ${boss.notableDropsUa}.`,
+        `Target drops for ${boss.name}: ${bossLoc.notableDrops}.`,
+        `Целевой фарм этого режима (${boss.name}): ${bossLoc.notableDrops}.`,
+      ),
     );
   }
 
@@ -976,17 +1063,29 @@ export function autoBuildBestTeam(
   );
   if (missingGearSlots) {
     farmNextStepsUa.push(
-      'Добути додаткові копії спорядження в Owl Empress / Arsenal Horror Raid або скрафтити стартові предмети у Коваля, щоб закрити всі 8 слотів екіпіровки.',
+      tx(
+        'Добути додаткові копії спорядження в Owl Empress / Arsenal Horror Raid або скрафтити стартові предмети у Коваля, щоб закрити всі 8 слотів екіпіровки.',
+        'Farm extra gear copies in Owl Empress / Arsenal Horror Raid or craft starter pieces at the Blacksmith to fill all 8 slots.',
+        'Добыть дополнительные копии снаряжения в Owl Empress / Arsenal Horror Raid или скрафтить стартовые предметы у Кузнеца, чтобы закрыть все 8 слотов.',
+      ),
     );
   } else {
     farmNextStepsUa.push(
-      'Підняти заточку головної зброї керрі до +8…+10 та перед рейдом активувати страву кухні (Cosmic Parfait, Dragon Bun або Fire Curry).',
+      tx(
+        'Підняти заточку головної зброї керрі до +8…+10 та перед рейдом активувати страву кухні (Cosmic Parfait, Dragon Bun або Fire Curry).',
+        'Enhance your main carry weapon to +8…+10 and activate a Kitchen food buff (Cosmic Parfait, Dragon Bun, or Fire Curry) before boss runs.',
+        'Поднять заточку главного оружия керри до +8…+10 и перед рейдом активировать блюдо кухни (Cosmic Parfait, Dragon Bun или Fire Curry).',
+      ),
     );
   }
 
   while (farmNextStepsUa.length < 3) {
     farmNextStepsUa.push(
-      'Фармити World Boss кожні 6 годин для Crest Tokens і крутити вищі тіри Крестів.',
+      tx(
+        'Фармити World Boss кожні 6 годин для Crest Tokens і крутити вищі тіри Крестів.',
+        'Farm World Boss every 6 hours for Crest Tokens to roll higher-tier Crests.',
+        'Фармить World Boss каждые 6 часов ради Crest Tokens и крутить высшие тиры Крестов.',
+      ),
     );
   }
 

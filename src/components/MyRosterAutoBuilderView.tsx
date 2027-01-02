@@ -1,14 +1,21 @@
 import { useDeferredValue, useMemo, useState } from 'react';
 import {
+  AlertCircle,
+  ArrowRight,
   Check,
   Compass,
   Search,
   Sparkles,
   Wand2,
-  ArrowRight,
-  AlertCircle,
 } from 'lucide-react';
 import type { AutoBuildResult } from '../engine/teamBuilderEngine';
+import {
+  getElementLabel,
+  getRoleLabel,
+  localizeBoss,
+  localizeGear,
+  useI18n,
+} from '../i18n';
 import type {
   BossDef,
   Element,
@@ -19,11 +26,9 @@ import type {
 } from '../types/game';
 import {
   ELEMENT_BADGE_STYLE,
-  ELEMENT_LABEL_UA,
   formatCompactNumber,
   RARITY_DOT_COLOR,
   RARITY_TEXT_COLOR,
-  ROLE_LABEL_UA,
 } from './uiHelpers';
 
 interface MyRosterAutoBuilderViewProps {
@@ -71,12 +76,15 @@ export function MyRosterAutoBuilderView({
   onRunAutoBuild,
   onJumpToDeck,
 }: MyRosterAutoBuilderViewProps) {
+  const { locale, t } = useI18n();
   const [subTab, setSubTab] = useState<'heroes' | 'gear' | 'pets'>('heroes');
   const [query, setQuery] = useState('');
   const deferredQuery = useDeferredValue(query);
   const [elementFilter, setElementFilter] = useState<'ALL' | Element>('ALL');
   const [rarityFilter, setRarityFilter] = useState<'ALL' | Rarity>('ALL');
   const [builtBanner, setBuiltBanner] = useState<AutoBuildResult | null>(lastResult);
+
+  const bossLoc = localizeBoss(activeBoss, locale);
 
   const ownedHeroCount = useMemo(
     () => catalog.heroes.filter((h) => ownedRoster.heroes[h.id]?.owned).length,
@@ -99,7 +107,7 @@ export function MyRosterAutoBuilderView({
           h.name.toLowerCase().includes(q) ||
           (h.awakenedName?.toLowerCase().includes(q) ?? false) ||
           (h.legacyAlias?.toLowerCase().includes(q) ?? false) ||
-          h.tagsUa.some((t) => t.toLowerCase().includes(q))
+          h.tagsUa.some((tg) => tg.toLowerCase().includes(q))
         );
       }),
     [catalog.heroes, elementFilter, q, rarityFilter],
@@ -112,11 +120,11 @@ export function MyRosterAutoBuilderView({
         if (!q) return true;
         return (
           g.name.toLowerCase().includes(q) ||
-          g.dropSourceUa.toLowerCase().includes(q) ||
-          g.tagsUa.some((t) => t.toLowerCase().includes(q))
+          localizeGear(g, locale).dropSource.toLowerCase().includes(q) ||
+          g.tagsUa.some((tg) => tg.toLowerCase().includes(q))
         );
       }),
-    [catalog.gear, q, rarityFilter],
+    [catalog.gear, locale, q, rarityFilter],
   );
 
   const activeResult = builtBanner ?? lastResult;
@@ -124,16 +132,14 @@ export function MyRosterAutoBuilderView({
   return (
     <div className="flex flex-col gap-5">
       {/* Top Auto-Builder Action Deck */}
-      <section className="chamfer-card rounded-2xl border border-[#263554] bg-[#131B2E] p-6 shadow-lg">
+      <section className="rounded-2xl border border-white/[0.08] bg-[#14171E] p-6">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div>
             <h2 className="font-display text-lg font-semibold text-[#F1F5F9]">
-              Автозбір найкращої команди з ваших героїв («Мій Бокс»)
+              {t.rosterTitle}
             </h2>
-            <p className="mt-1 text-sm text-[#9FB0C7]">
-              Відмітьте кого вже вибили у грі — алгоритм за секунду підбере оптимальну четвірку
-              (Передня + Задня лінія), активує зв’язки Team-Up і розподілить копії шмоту під{' '}
-              <strong className="text-[#F1F5F9]">{activeBoss.nameUa}</strong>.
+            <p className="mt-1 text-sm text-[#94A3B8]">
+              {t.rosterSubtitle} <strong className="text-[#F1F5F9]">{bossLoc.name}</strong>.
             </p>
           </div>
 
@@ -143,42 +149,42 @@ export function MyRosterAutoBuilderView({
               const res = onRunAutoBuild();
               setBuiltBanner(res);
             }}
-            className="inline-flex min-h-12 shrink-0 items-center justify-center gap-2.5 rounded-xl bg-[#F59E0B] px-6 text-sm font-bold text-[#0B101B] shadow-md transition-colors hover:bg-[#FBBF24]"
+            className="inline-flex min-h-12 shrink-0 items-center justify-center gap-2.5 rounded-xl bg-[#F59E0B] px-6 text-sm font-bold text-[#0D0F13] transition-colors hover:bg-[#FBBF24]"
           >
-            <Wand2 size={18} strokeWidth={2} aria-hidden="true" />
-            <span>Зібрати топ-команду під поточний режим</span>
+            <Wand2 size={17} strokeWidth={2} aria-hidden="true" />
+            <span>{t.runAutoBuildBtn}</span>
           </button>
         </div>
 
         {/* Roster Presets & Gear/Crest Budget Controls */}
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[#263554] pt-4 text-xs">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.07] pt-4 text-xs">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[#9FB0C7]">Швидке заповнення боксу:</span>
+            <span className="text-[#94A3B8]">{t.quickFillLabel}</span>
             <button
               type="button"
               onClick={() => onBulkSetHeroes('f2p_rare_leg')}
-              className="min-h-10 rounded-xl border border-[#263554] bg-[#0B101B] px-3 font-medium text-[#F1F5F9] hover:border-[#F59E0B]/60"
+              className="min-h-10 rounded-xl border border-white/[0.08] bg-[#0D0F13] px-3 font-medium text-[#F1F5F9] hover:border-[#F59E0B]/50"
             >
-              Відмітити F2P Rare–Legendary + Krampus
+              {t.fillF2pBtn}
             </button>
             <button
               type="button"
               onClick={() => onBulkSetHeroes('all')}
-              className="min-h-10 rounded-xl border border-[#263554] bg-[#0B101B] px-3 font-medium text-[#F1F5F9] hover:border-[#F59E0B]/60"
+              className="min-h-10 rounded-xl border border-white/[0.08] bg-[#0D0F13] px-3 font-medium text-[#F1F5F9] hover:border-[#F59E0B]/50"
             >
-              Усі 108 героїв (Тест Мети)
+              {t.fillAllBtn}
             </button>
             <button
               type="button"
               onClick={() => onBulkSetHeroes('clear_except_squad')}
-              className="min-h-10 rounded-xl border border-[#263554] bg-[#0B101B] px-3 text-[#9FB0C7] hover:text-[#F1F5F9]"
+              className="min-h-10 rounded-xl border border-white/[0.08] bg-[#0D0F13] px-3 text-[#94A3B8] hover:text-[#F1F5F9]"
             >
-              Лише поточна пачка
+              {t.fillSquadOnlyBtn}
             </button>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
-            <label className="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-xl border border-[#263554] bg-[#0B101B] px-3 text-[#F1F5F9]">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <label className="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-xl border border-white/[0.08] bg-[#0D0F13] px-3 text-[#F1F5F9]">
               <input
                 type="checkbox"
                 checked={ownedRoster.sandboxUnlimitedGear}
@@ -187,13 +193,13 @@ export function MyRosterAutoBuilderView({
                 }
                 className="accent-[#F59E0B]"
               />
-              <span>Пісочниця без ліміту копій шмоту</span>
+              <span>{t.sandboxUnlimitedLabel}</span>
             </label>
 
-            <label className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-[#263554] bg-[#0B101B] px-3 text-[#9FB0C7]">
-              <span>Макс Крести:</span>
+            <label className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-white/[0.08] bg-[#0D0F13] px-3 text-[#94A3B8]">
+              <span>{t.maxCrestsLabel}</span>
               <select
-                aria-label="Максимальний тір крестів для автозбірки"
+                aria-label={t.maxCrestsAria}
                 value={ownedRoster.targetCrestTier}
                 onChange={(e) =>
                   onUpdateRosterOptions({
@@ -202,22 +208,22 @@ export function MyRosterAutoBuilderView({
                 }
                 className="bg-transparent font-semibold text-[#F1F5F9] focus:outline-none"
               >
-                <option value="Legendary" className="bg-[#0B101B]">
+                <option value="Legendary" className="bg-[#0D0F13]">
                   Legendary (1%)
                 </option>
-                <option value="Mythic" className="bg-[#0B101B]">
+                <option value="Mythic" className="bg-[#0D0F13]">
                   Mythic (0.25%)
                 </option>
-                <option value="Secret" className="bg-[#0B101B]">
+                <option value="Secret" className="bg-[#0D0F13]">
                   Secret BiS (0.05%)
                 </option>
               </select>
             </label>
 
-            <div className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-[#263554] bg-[#0B101B] px-3 text-[#9FB0C7]">
-              <span>Шмот:</span>
+            <div className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-white/[0.08] bg-[#0D0F13] px-3 text-[#94A3B8]">
+              <span>{t.gearDefaultsLabel}</span>
               <select
-                aria-label="Ранг ролу для автозбірки"
+                aria-label={t.autoBuildGradeAria}
                 value={ownedRoster.defaultGearGrade}
                 onChange={(e) =>
                   onUpdateRosterOptions({
@@ -227,13 +233,13 @@ export function MyRosterAutoBuilderView({
                 className="font-mono-num bg-transparent font-semibold text-[#F1F5F9] focus:outline-none"
               >
                 {GRADES.map((g) => (
-                  <option key={g} value={g} className="bg-[#0B101B]">
-                    Рол {g}
+                  <option key={g} value={g} className="bg-[#0D0F13]">
+                    {t.rollPrefix} {g}
                   </option>
                 ))}
               </select>
               <select
-                aria-label="Заточка шмоту для автозбірки"
+                aria-label={t.autoBuildLevelAria}
                 value={ownedRoster.defaultGearLevel}
                 onChange={(e) =>
                   onUpdateRosterOptions({
@@ -243,7 +249,7 @@ export function MyRosterAutoBuilderView({
                 className="font-mono-num bg-transparent font-semibold text-[#F1F5F9] focus:outline-none"
               >
                 {[0, 2, 4, 6, 8, 10].map((lvl) => (
-                  <option key={lvl} value={lvl} className="bg-[#0B101B]">
+                  <option key={lvl} value={lvl} className="bg-[#0D0F13]">
                     +{lvl}
                   </option>
                 ))}
@@ -254,24 +260,26 @@ export function MyRosterAutoBuilderView({
 
         {/* Auto-Build Output Summary + 3-Step Farm Roadmap */}
         {activeResult && (
-          <div className="mt-5 grid grid-cols-1 gap-4 rounded-xl border border-[#34D399]/35 bg-[#0B101B] p-4 lg:grid-cols-12">
+          <div className="mt-5 grid grid-cols-1 gap-4 rounded-xl border border-[#34D399]/30 bg-[#0D0F13] p-4 lg:grid-cols-12">
             <div className="lg:col-span-7">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-sm font-semibold text-[#6EE7B7]">
-                  Чому автозбирач обрав цю четвірку ({formatCompactNumber(activeResult.evaluation.practicalTotalBossDamage)} урону)
+                  {t.whyAutoBuiltTitle} (
+                  {formatCompactNumber(activeResult.evaluation.practicalTotalBossDamage)}{' '}
+                  {t.damageWord})
                 </h3>
                 <button
                   type="button"
                   onClick={onJumpToDeck}
-                  className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[#1A2540] px-3 text-xs font-semibold text-[#FCD34D] hover:bg-[#263554]"
+                  className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[#1B1F28] px-3 text-xs font-semibold text-[#FCD34D] hover:bg-[#252A36]"
                 >
-                  <span>Відкрити на тактичній дошці</span>
+                  <span>{t.openOnDeckBtn}</span>
                   <ArrowRight size={13} strokeWidth={1.5} aria-hidden="true" />
                 </button>
               </div>
 
               {activeResult.missingElementWarningUa && (
-                <div className="mt-2 flex items-start gap-2 rounded-lg border border-[#FB7185]/40 bg-[#FB7185]/10 p-2.5 text-xs text-[#FDA4AF]">
+                <div className="mt-2 flex items-start gap-2 rounded-lg border border-[#FB7185]/35 bg-[#FB7185]/10 p-2.5 text-xs text-[#FDA4AF]">
                   <AlertCircle size={14} strokeWidth={1.5} className="mt-0.5 shrink-0" />
                   <span>{activeResult.missingElementWarningUa}</span>
                 </div>
@@ -287,12 +295,12 @@ export function MyRosterAutoBuilderView({
               </ul>
             </div>
 
-            <div className="border-t border-[#263554] pt-3 lg:col-span-5 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-4">
+            <div className="border-t border-white/[0.07] pt-3 lg:col-span-5 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-4">
               <div className="flex items-center gap-1.5 text-sm font-semibold text-[#FCD34D]">
                 <Compass size={15} strokeWidth={1.5} aria-hidden="true" />
-                <span>План подальшого фарму (3 кроки)</span>
+                <span>{t.farmRoadmapTitle}</span>
               </div>
-              <ol className="mt-2.5 flex flex-col gap-1.5 text-xs text-[#9FB0C7]">
+              <ol className="mt-2.5 flex flex-col gap-1.5 text-xs text-[#94A3B8]">
                 {activeResult.farmNextStepsUa.map((step, i) => (
                   <li key={step} className="flex items-start gap-2">
                     <span className="font-mono-num font-bold text-[#F59E0B]">{i + 1}.</span>
@@ -306,41 +314,41 @@ export function MyRosterAutoBuilderView({
       </section>
 
       {/* Selector Sub-Tabs & Search */}
-      <section className="rounded-2xl border border-[#263554] bg-[#131B2E] p-5">
+      <section className="rounded-2xl border border-white/[0.08] bg-[#14171E] p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-1.5">
             <button
               type="button"
               onClick={() => setSubTab('heroes')}
-              className={`min-h-11 rounded-xl px-4 text-xs font-semibold transition-colors ${
+              className={`min-h-10 rounded-xl px-4 text-xs font-semibold transition-colors ${
                 subTab === 'heroes'
-                  ? 'bg-[#F59E0B] text-[#0B101B]'
-                  : 'border border-[#263554] bg-[#0B101B] text-[#9FB0C7] hover:text-[#F1F5F9]'
+                  ? 'bg-[#F59E0B] text-[#0D0F13]'
+                  : 'bg-[#1B1F28] text-[#94A3B8] hover:text-[#F1F5F9]'
               }`}
             >
-              Мої Герої ({ownedHeroCount} / {catalog.heroes.length})
+              {t.subTabHeroes} ({ownedHeroCount} / {catalog.heroes.length})
             </button>
             <button
               type="button"
               onClick={() => setSubTab('gear')}
-              className={`min-h-11 rounded-xl px-4 text-xs font-semibold transition-colors ${
+              className={`min-h-10 rounded-xl px-4 text-xs font-semibold transition-colors ${
                 subTab === 'gear'
-                  ? 'bg-[#F59E0B] text-[#0B101B]'
-                  : 'border border-[#263554] bg-[#0B101B] text-[#9FB0C7] hover:text-[#F1F5F9]'
+                  ? 'bg-[#F59E0B] text-[#0D0F13]'
+                  : 'bg-[#1B1F28] text-[#94A3B8] hover:text-[#F1F5F9]'
               }`}
             >
-              Копії Спорядження ({ownedGearTypesCount} видів)
+              {t.subTabGear} ({ownedGearTypesCount} {t.gearKindsWord})
             </button>
             <button
               type="button"
               onClick={() => setSubTab('pets')}
-              className={`min-h-11 rounded-xl px-4 text-xs font-semibold transition-colors ${
+              className={`min-h-10 rounded-xl px-4 text-xs font-semibold transition-colors ${
                 subTab === 'pets'
-                  ? 'bg-[#F59E0B] text-[#0B101B]'
-                  : 'border border-[#263554] bg-[#0B101B] text-[#9FB0C7] hover:text-[#F1F5F9]'
+                  ? 'bg-[#F59E0B] text-[#0D0F13]'
+                  : 'bg-[#1B1F28] text-[#94A3B8] hover:text-[#F1F5F9]'
               }`}
             >
-              Мої Пети та Амулети
+              {t.subTabPets}
             </button>
           </div>
 
@@ -350,42 +358,46 @@ export function MyRosterAutoBuilderView({
                 size={15}
                 strokeWidth={1.5}
                 aria-hidden="true"
-                className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-[#9FB0C7]"
+                className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-[#94A3B8]"
               />
               <input
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Швидкий пошук у боксі..."
-                className="min-h-11 w-full rounded-xl border border-[#263554] bg-[#0B101B] pr-3 pl-9 text-xs text-[#F1F5F9] placeholder:text-[#9FB0C7]"
+                placeholder={t.searchBoxPlaceholder}
+                className="min-h-10 w-full rounded-xl border border-white/[0.08] bg-[#0D0F13] pr-3 pl-9 text-xs text-[#F1F5F9] placeholder:text-[#94A3B8]"
               />
             </div>
 
             {subTab === 'heroes' && (
               <select
-                aria-label="Фільтр стихії у боксі"
+                aria-label={t.filterElementAria}
                 value={elementFilter}
                 onChange={(e) => setElementFilter(e.target.value as 'ALL' | Element)}
-                className="min-h-11 rounded-xl border border-[#263554] bg-[#0B101B] px-3 text-xs text-[#F1F5F9]"
+                className="min-h-10 rounded-xl border border-white/[0.08] bg-[#0D0F13] px-3 text-xs text-[#F1F5F9]"
               >
-                <option value="ALL">Усі стихії</option>
+                <option value="ALL" className="bg-[#0D0F13]">
+                  {t.allElements}
+                </option>
                 {(['Fire', 'Water', 'Nature', 'Light', 'Dark'] as const).map((el) => (
-                  <option key={el} value={el}>
-                    {ELEMENT_LABEL_UA[el]} ({el})
+                  <option key={el} value={el} className="bg-[#0D0F13]">
+                    {getElementLabel(el, locale)} ({el})
                   </option>
                 ))}
               </select>
             )}
 
             <select
-              aria-label="Фільтр рідкості у боксі"
+              aria-label={t.filterRarityAria}
               value={rarityFilter}
               onChange={(e) => setRarityFilter(e.target.value as 'ALL' | Rarity)}
-              className="min-h-11 rounded-xl border border-[#263554] bg-[#0B101B] px-3 text-xs text-[#F1F5F9]"
+              className="min-h-10 rounded-xl border border-white/[0.08] bg-[#0D0F13] px-3 text-xs text-[#F1F5F9]"
             >
-              <option value="ALL">Усі рідкості</option>
+              <option value="ALL" className="bg-[#0D0F13]">
+                {t.allRarities}
+              </option>
               {(['Divine', 'Secret', 'Mythic', 'Legendary', 'Epic', 'Rare'] as const).map((r) => (
-                <option key={r} value={r}>
+                <option key={r} value={r} className="bg-[#0D0F13]">
                   {r}
                 </option>
               ))}
@@ -407,8 +419,8 @@ export function MyRosterAutoBuilderView({
                   key={h.id}
                   className={`flex items-center justify-between gap-2 rounded-xl border p-3 transition-colors ${
                     isOwned
-                      ? 'border-[#F59E0B]/60 bg-[#1A2540]'
-                      : 'border-[#263554] bg-[#0B101B] opacity-80 hover:opacity-100'
+                      ? 'border-[#F59E0B]/45 bg-[#1B1F28]'
+                      : 'border-white/[0.07] bg-[#0D0F13] opacity-80 hover:opacity-100'
                   }`}
                 >
                   <button
@@ -419,8 +431,8 @@ export function MyRosterAutoBuilderView({
                     <span
                       className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded border ${
                         isOwned
-                          ? 'border-[#F59E0B] bg-[#F59E0B] text-[#0B101B]'
-                          : 'border-[#263554] bg-[#131B2E]'
+                          ? 'border-[#F59E0B] bg-[#F59E0B] text-[#0D0F13]'
+                          : 'border-white/15 bg-[#14171E]'
                       }`}
                     >
                       {isOwned && <Check size={13} strokeWidth={2.5} />}
@@ -436,11 +448,11 @@ export function MyRosterAutoBuilderView({
                           {h.name}
                         </span>
                       </div>
-                      <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-[#9FB0C7]">
-                        <span>{ROLE_LABEL_UA[h.role]}</span>
+                      <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-[#94A3B8]">
+                        <span>{getRoleLabel(h.role, locale)}</span>
                         <span>·</span>
                         <span className={`rounded border px-1 ${ELEMENT_BADGE_STYLE[h.element]}`}>
-                          {ELEMENT_LABEL_UA[h.element]}
+                          {getElementLabel(h.element, locale)}
                         </span>
                         <span>· Tier {h.tier}</span>
                       </div>
@@ -449,8 +461,8 @@ export function MyRosterAutoBuilderView({
 
                   {isOwned && (
                     <label
-                      className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-lg border border-[#263554] bg-[#0B101B] px-1.5 text-[11px] text-[#9FB0C7]"
-                      title="Limit Break: скільки копій героя вже виділено (+10% статів за рівень)"
+                      className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-lg border border-white/[0.08] bg-[#0D0F13] px-1.5 text-[11px] text-[#94A3B8]"
+                      title={t.lbTooltip}
                     >
                       <span>LB</span>
                       <select
@@ -460,7 +472,7 @@ export function MyRosterAutoBuilderView({
                         className="font-mono-num bg-transparent font-semibold text-[#F1F5F9] focus:outline-none"
                       >
                         {[0, 1, 2, 3, 4, 5].map((n) => (
-                          <option key={n} value={n} className="bg-[#0B101B]">
+                          <option key={n} value={n} className="bg-[#0D0F13]">
                             +{n}
                           </option>
                         ))}
@@ -471,12 +483,12 @@ export function MyRosterAutoBuilderView({
                   {h.canAwaken ? (
                     <button
                       type="button"
-                      title={h.awakenedName ? `Пробудження: ${h.awakenedName}` : 'Пробудження'}
+                      title={h.awakenedName ? `${t.awkTitle}: ${h.awakenedName}` : t.awkTitle}
                       onClick={() => onToggleHeroAwakened(h.id)}
                       className={`inline-flex min-h-9 shrink-0 items-center gap-1 rounded-lg border px-2 text-[11px] font-semibold transition-colors ${
                         isAwk
-                          ? 'border-[#F59E0B] bg-[#F59E0B]/20 text-[#FCD34D]'
-                          : 'border-[#263554] bg-[#0B101B] text-[#9FB0C7] hover:text-[#F1F5F9]'
+                          ? 'border-[#F59E0B]/60 bg-[#F59E0B]/15 text-[#FCD34D]'
+                          : 'border-white/[0.08] bg-[#0D0F13] text-[#94A3B8] hover:text-[#F1F5F9]'
                       }`}
                     >
                       <Sparkles size={11} strokeWidth={1.5} aria-hidden="true" />
@@ -485,8 +497,8 @@ export function MyRosterAutoBuilderView({
                   ) : (
                     (h.rarity === 'Divine' || h.rarity === 'Secret') && (
                       <span
-                        title="Divine та Secret герої не потребують пробудження і мають максимальний рівень Lv.80"
-                        className="inline-flex min-h-9 shrink-0 items-center rounded-lg border border-[#34D399]/35 bg-[#34D399]/10 px-2 text-[11px] font-semibold text-[#6EE7B7]"
+                        title={t.maxFormTooltip}
+                        className="inline-flex min-h-9 shrink-0 items-center rounded-lg bg-[#34D399]/10 px-2 text-[11px] font-semibold text-[#6EE7B7]"
                       >
                         Lv.80 Max
                       </span>
@@ -508,8 +520,8 @@ export function MyRosterAutoBuilderView({
                   key={g.id}
                   className={`flex items-center justify-between gap-3 rounded-xl border p-3 ${
                     copies > 0
-                      ? 'border-[#F59E0B]/50 bg-[#1A2540]'
-                      : 'border-[#263554] bg-[#0B101B]'
+                      ? 'border-[#F59E0B]/40 bg-[#1B1F28]'
+                      : 'border-white/[0.07] bg-[#0D0F13]'
                   }`}
                 >
                   <div className="min-w-0">
@@ -523,8 +535,9 @@ export function MyRosterAutoBuilderView({
                         {g.name}
                       </span>
                     </div>
-                    <div className="mt-0.5 truncate text-[11px] text-[#9FB0C7]">
-                      Tier {g.tier} · {ROLE_LABEL_UA[g.role]} · {g.dropSourceUa}
+                    <div className="mt-0.5 truncate text-[11px] text-[#94A3B8]">
+                      Tier {g.tier} · {getRoleLabel(g.role, locale)} ·{' '}
+                      {localizeGear(g, locale).dropSource}
                     </div>
                   </div>
 
@@ -536,8 +549,8 @@ export function MyRosterAutoBuilderView({
                         onClick={() => onSetGearCopies(g.id, cnt)}
                         className={`font-mono-num min-h-9 min-w-8 rounded-lg text-xs font-semibold ${
                           copies === cnt
-                            ? 'bg-[#F59E0B] text-[#0B101B]'
-                            : 'bg-[#131B2E] text-[#9FB0C7] hover:text-[#F1F5F9]'
+                            ? 'bg-[#F59E0B] text-[#0D0F13]'
+                            : 'bg-[#14171E] text-[#94A3B8] hover:text-[#F1F5F9]'
                         }`}
                       >
                         ×{cnt}
@@ -555,7 +568,7 @@ export function MyRosterAutoBuilderView({
           <div className="mt-4 grid grid-cols-1 gap-5 lg:grid-cols-2">
             <div>
               <h3 className="mb-2.5 text-xs font-semibold text-[#F1F5F9]">
-                Наявні Пети ({catalog.pets.length})
+                {t.ownedPetsHeading} ({catalog.pets.length})
               </h3>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 {catalog.pets.map((p) => {
@@ -567,15 +580,15 @@ export function MyRosterAutoBuilderView({
                       onClick={() => onTogglePet(p.id)}
                       className={`flex min-h-11 items-center justify-between rounded-xl border px-3 py-2 text-left text-xs ${
                         owned
-                          ? 'border-[#F59E0B]/60 bg-[#1A2540] text-[#F1F5F9]'
-                          : 'border-[#263554] bg-[#0B101B] text-[#9FB0C7]'
+                          ? 'border-[#F59E0B]/45 bg-[#1B1F28] text-[#F1F5F9]'
+                          : 'border-white/[0.07] bg-[#0D0F13] text-[#94A3B8]'
                       }`}
                     >
                       <span className={`truncate font-semibold ${RARITY_TEXT_COLOR[p.rarity]}`}>
                         {p.name}
                       </span>
                       <span className="font-mono-num text-[11px]">
-                        {owned ? 'Є в боксі' : 'Немає'}
+                        {owned ? t.inBoxShort : t.notOwnedShort}
                       </span>
                     </button>
                   );
@@ -585,7 +598,7 @@ export function MyRosterAutoBuilderView({
 
             <div>
               <h3 className="mb-2.5 text-xs font-semibold text-[#F1F5F9]">
-                Наявні Амулети Петів ({catalog.petAmulets.length})
+                {t.ownedAmuletsHeading} ({catalog.petAmulets.length})
               </h3>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 {catalog.petAmulets.map((a) => {
@@ -597,8 +610,8 @@ export function MyRosterAutoBuilderView({
                       onClick={() => onToggleAmulet(a.id)}
                       className={`flex min-h-11 items-center justify-between rounded-xl border px-3 py-2 text-left text-xs ${
                         owned
-                          ? 'border-[#F59E0B]/60 bg-[#1A2540] text-[#F1F5F9]'
-                          : 'border-[#263554] bg-[#0B101B] text-[#9FB0C7]'
+                          ? 'border-[#F59E0B]/45 bg-[#1B1F28] text-[#F1F5F9]'
+                          : 'border-white/[0.07] bg-[#0D0F13] text-[#94A3B8]'
                       }`}
                     >
                       <span className={`truncate font-semibold ${RARITY_TEXT_COLOR[a.rarity]}`}>

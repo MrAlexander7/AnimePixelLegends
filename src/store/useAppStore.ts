@@ -12,6 +12,7 @@ import {
   autoBuildBestTeam,
   type AutoBuildResult,
 } from '../engine/teamBuilderEngine';
+import type { Locale } from '../i18n/types';
 import type {
   AccountBuffs,
   BossDef,
@@ -1175,12 +1176,13 @@ export function useAppStore() {
     [],
   );
 
-  const runAutoBuildTeam = useCallback((): AutoBuildResult => {
+  const runAutoBuildTeam = useCallback((locale: Locale = 'ua'): AutoBuildResult => {
     const res = autoBuildBestTeam(
       state.ownedRoster,
       activeBoss,
       effectiveCatalog,
       state.accountBuffs,
+      locale,
     );
     setLastAutoBuildResult(res);
     setState((prev) => ({

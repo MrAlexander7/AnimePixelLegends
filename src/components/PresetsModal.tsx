@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Download, RotateCcw, Trash2, Upload, X } from 'lucide-react';
+import { useI18n } from '../i18n';
 import type { SquadLoadout } from '../types/game';
 
 interface PresetsModalProps {
@@ -25,6 +26,7 @@ export function PresetsModal({
   onImportJson,
   onClose,
 }: PresetsModalProps) {
+  const { t } = useI18n();
   const [presetName, setPresetName] = useState(currentName);
   const [jsonText, setJsonText] = useState('');
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
@@ -38,22 +40,22 @@ export function PresetsModal({
   }, [onClose]);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs">
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="Пресети команд та резервна копія JSON"
-        className="w-full max-w-xl rounded-2xl border border-[#263554] bg-[#131B2E] p-6 shadow-2xl"
+        aria-label={t.presetsTitle}
+        className="w-full max-w-xl rounded-2xl border border-white/[0.1] bg-[#14171E] p-6 shadow-2xl"
       >
         <div className="flex items-center justify-between">
           <h2 className="font-display text-base font-semibold text-[#F1F5F9]">
-            Пресети команд та резервна копія JSON
+            {t.presetsTitle}
           </h2>
           <button
             type="button"
-            aria-label="Закрити вікно пресетів"
+            aria-label={t.closeBtnAria}
             onClick={onClose}
-            className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl border border-[#263554] bg-[#0B101B] text-[#9FB0C7] hover:text-[#F1F5F9]"
+            className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-xl border border-white/[0.08] bg-[#0D0F13] text-[#94A3B8] hover:text-[#F1F5F9]"
           >
             <X size={17} strokeWidth={1.75} />
           </button>
@@ -63,21 +65,21 @@ export function PresetsModal({
         <div className="mt-4 flex flex-wrap gap-2">
           <input
             type="text"
-            aria-label="Назва нового пресету"
+            aria-label={t.presetNameAria}
             value={presetName}
             onChange={(e) => setPresetName(e.target.value)}
-            placeholder="Назва пресету (напр. Пачка під Siege Golem)"
-            className="min-h-11 flex-1 rounded-xl border border-[#263554] bg-[#0B101B] px-3.5 text-xs text-[#F1F5F9]"
+            placeholder={t.presetNamePlaceholder}
+            className="min-h-10 flex-1 rounded-xl border border-white/[0.08] bg-[#0D0F13] px-3.5 text-xs text-[#F1F5F9]"
           />
           <button
             type="button"
             onClick={() => {
               onSavePreset(presetName);
-              setStatusMsg('Пресет збережено в браузері');
+              setStatusMsg(t.presetSavedMsg);
             }}
-            className="min-h-11 rounded-xl bg-[#F59E0B] px-4 text-xs font-bold text-[#0B101B] hover:bg-[#FBBF24]"
+            className="min-h-10 rounded-xl bg-[#F59E0B] px-4 text-xs font-bold text-[#0D0F13] hover:bg-[#FBBF24]"
           >
-            Зберегти поточну пачку
+            {t.savePresetBtn}
           </button>
         </div>
 
@@ -86,7 +88,7 @@ export function PresetsModal({
           {presets.map((p) => (
             <div
               key={p.id}
-              className="flex items-center justify-between rounded-xl border border-[#263554] bg-[#0B101B] px-3.5 py-2.5 text-xs"
+              className="flex items-center justify-between rounded-xl border border-white/[0.07] bg-[#0D0F13] px-3.5 py-2.5 text-xs"
             >
               <span className="font-semibold text-[#F1F5F9]">{p.name}</span>
               <div className="flex items-center gap-2">
@@ -96,16 +98,16 @@ export function PresetsModal({
                     onLoadPreset(p.id);
                     onClose();
                   }}
-                  className="min-h-9 rounded-lg bg-[#1A2540] px-3 font-medium text-[#F1F5F9] hover:bg-[#263554]"
+                  className="min-h-9 rounded-lg bg-[#1B1F28] px-3 font-medium text-[#F1F5F9] hover:bg-[#252A36]"
                 >
-                  Завантажити
+                  {t.loadBtn}
                 </button>
                 {presets.length > 1 && (
                   <button
                     type="button"
-                    aria-label={`Видалити пресет ${p.name}`}
+                    aria-label={`${t.deletePresetAria} ${p.name}`}
                     onClick={() => onDeletePreset(p.id)}
-                    className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg text-[#9FB0C7] hover:text-[#FDA4AF]"
+                    className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg text-[#94A3B8] hover:text-[#FDA4AF]"
                   >
                     <Trash2 size={14} strokeWidth={1.5} />
                   </button>
@@ -116,11 +118,9 @@ export function PresetsModal({
         </div>
 
         {/* JSON Export / Import */}
-        <div className="mt-5 border-t border-[#263554] pt-4">
+        <div className="mt-5 border-t border-white/[0.08] pt-4">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <span className="text-[#9FB0C7]">
-              Експорт / імпорт усіх збірок, «Мого Боксу» і кастомних речей
-            </span>
+            <span className="text-[#94A3B8]">{t.exportImportHint}</span>
             <div className="flex gap-2">
               <button
                 type="button"
@@ -128,23 +128,23 @@ export function PresetsModal({
                   const data = onExportJson();
                   setJsonText(data);
                   navigator.clipboard?.writeText(data).catch(() => undefined);
-                  setStatusMsg('JSON згенеровано та скопійовано в буфер обміну');
+                  setStatusMsg(t.jsonCopiedMsg);
                 }}
-                className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-[#263554] bg-[#0B101B] px-3 font-medium text-[#F1F5F9] hover:bg-[#1A2540]"
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-white/[0.08] bg-[#0D0F13] px-3 font-medium text-[#F1F5F9] hover:bg-[#1B1F28]"
               >
                 <Download size={13} strokeWidth={1.5} aria-hidden="true" />
-                <span>Експортувати JSON</span>
+                <span>{t.exportJsonBtn}</span>
               </button>
               <button
                 type="button"
                 onClick={() => {
                   onResetStarter();
-                  setStatusMsg('Скинуто до стартової мета-команди');
+                  setStatusMsg(t.resetDoneMsg);
                 }}
-                className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-[#263554] bg-[#0B101B] px-3 text-[#9FB0C7] hover:text-[#F1F5F9]"
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-white/[0.08] bg-[#0D0F13] px-3 text-[#94A3B8] hover:text-[#F1F5F9]"
               >
                 <RotateCcw size={13} strokeWidth={1.5} aria-hidden="true" />
-                <span>Скинути</span>
+                <span>{t.resetBtn}</span>
               </button>
             </div>
           </div>
@@ -153,22 +153,22 @@ export function PresetsModal({
             rows={4}
             value={jsonText}
             onChange={(e) => setJsonText(e.target.value)}
-            placeholder="Вставте сюди збережений JSON для відновлення..."
-            className="font-mono-num mt-2.5 w-full rounded-xl border border-[#263554] bg-[#0B101B] p-3 text-[11px] text-[#F1F5F9] placeholder:text-[#9FB0C7]"
+            placeholder={t.jsonPlaceholder}
+            className="font-mono-num mt-2.5 w-full rounded-xl border border-white/[0.08] bg-[#0D0F13] p-3 text-[11px] text-[#F1F5F9] placeholder:text-[#94A3B8]"
           />
 
           <div className="mt-2 flex items-center justify-between">
-            <span className="text-xs text-[#9FB0C7]">{statusMsg ?? ''}</span>
+            <span className="text-xs text-[#94A3B8]">{statusMsg ?? ''}</span>
             <button
               type="button"
               onClick={() => {
                 const res = onImportJson(jsonText);
-                setStatusMsg(res.ok ? 'Успішно імпортовано' : (res.errorUa ?? 'Помилка'));
+                setStatusMsg(res.ok ? t.importOkMsg : (res.errorUa ?? t.importErrFallback));
               }}
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-[#263554] bg-[#1A2540] px-3.5 text-xs font-semibold text-[#F1F5F9] hover:bg-[#263554]"
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-white/[0.08] bg-[#1B1F28] px-3.5 text-xs font-semibold text-[#F1F5F9] hover:bg-[#252A36]"
             >
               <Upload size={13} strokeWidth={1.5} aria-hidden="true" />
-              <span>Імпортувати JSON</span>
+              <span>{t.importJsonBtn}</span>
             </button>
           </div>
         </div>

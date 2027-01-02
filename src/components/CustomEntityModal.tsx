@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
+import { useI18n } from '../i18n';
 import type { GearDef, PetAmuletDef, Rarity, Role } from '../types/game';
 
 interface CustomEntityModalProps {
@@ -13,12 +14,21 @@ export function CustomEntityModal({
   onAddPetAmulet,
   onClose,
 }: CustomEntityModalProps) {
+  const { locale, t } = useI18n();
   const [kind, setKind] = useState<'gear' | 'petAmulet'>('gear');
   const [name, setName] = useState('');
   const [rarity, setRarity] = useState<Rarity>('Secret');
   const [role, setRole] = useState<Role>('DPS');
-  const [dropSourceUa, setDropSourceUa] = useState('Новий Рейд / Івент');
-  const [passiveUa, setPassiveUa] = useState('Новий бонус із останнього оновлення гри');
+  const [dropSourceUa, setDropSourceUa] = useState(
+    locale === 'en' ? 'New Raid / Event' : locale === 'ru' ? 'Новый Рейд / Ивент' : 'Новий Рейд / Івент',
+  );
+  const [passiveUa, setPassiveUa] = useState(
+    locale === 'en'
+      ? 'Custom bonus from latest game update'
+      : locale === 'ru'
+        ? 'Новый бонус из последнего обновления игры'
+        : 'Новий бонус із останнього оновлення гри',
+  );
 
   const [atkMax, setAtkMax] = useState(95);
   const [critChanceMax, setCritChanceMax] = useState(28);
@@ -70,9 +80,9 @@ export function CustomEntityModal({
         role,
         tier: 'S',
         acquisitionCategory: 'Raid',
-        dropSourceUa: dropSourceUa.trim() || 'Додано користувачем',
+        dropSourceUa: dropSourceUa.trim() || 'Custom',
         recommendedRoles: [role],
-        bestForUa: `Кастомний предмет для ролі ${role}`,
+        bestForUa: `Custom ${role}`,
         statRangesBase:
           role === 'Tank'
             ? {
@@ -94,8 +104,8 @@ export function CustomEntityModal({
         ...(role === 'Support' && safeAuraAtk > 0
           ? { teamAura: { atkPct: safeAuraAtk } }
           : {}),
-        passiveUa: passiveUa.trim() || 'Кастомна пасивка',
-        tagsUa: ['кастом', 'нове'],
+        passiveUa: passiveUa.trim() || 'Custom passive',
+        tagsUa: ['custom'],
         isCustom: true,
       });
     } else {
@@ -107,15 +117,15 @@ export function CustomEntityModal({
         name: cleanName,
         rarity,
         acquisitionCategory: 'Event',
-        dropSourceUa: dropSourceUa.trim() || 'Додано користувачем',
+        dropSourceUa: dropSourceUa.trim() || 'Custom',
         petStatMultiplierPct: safePetBoost,
         teamModifiers: {
           ...(safeTeamAtk > 0 ? { atkPct: safeTeamAtk } : {}),
           ...(safeTeamBoss > 0 ? { bossDmgPct: safeTeamBoss } : {}),
         },
         recommendedRoles: [role],
-        summaryUa: passiveUa.trim() || 'Кастомний амулет пета',
-        tagsUa: ['кастом', 'амулет'],
+        summaryUa: passiveUa.trim() || 'Custom pet charm',
+        tagsUa: ['custom'],
         isCustom: true,
       });
     }
@@ -123,23 +133,23 @@ export function CustomEntityModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs">
       <form
         role="dialog"
         aria-modal="true"
-        aria-label="Додати нову річ у базу"
+        aria-label={t.customTitle}
         onSubmit={handleSubmit}
-        className="w-full max-w-lg rounded-2xl border border-[#263554] bg-[#131B2E] p-6 shadow-2xl"
+        className="w-full max-w-lg rounded-2xl border border-white/[0.1] bg-[#14171E] p-6 shadow-2xl"
       >
         <div className="flex items-center justify-between">
           <h2 className="font-display text-base font-semibold text-[#F1F5F9]">
-            Додати нову річ у базу (після апдейту гри)
+            {t.customTitle}
           </h2>
           <button
             type="button"
-            aria-label="Закрити вікно додавання предмета"
+            aria-label={t.closeBtnAria}
             onClick={onClose}
-            className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl border border-[#263554] bg-[#0B101B] text-[#9FB0C7] hover:text-[#F1F5F9]"
+            className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-xl border border-white/[0.08] bg-[#0D0F13] text-[#94A3B8] hover:text-[#F1F5F9]"
           >
             <X size={17} strokeWidth={1.75} />
           </button>
@@ -151,50 +161,50 @@ export function CustomEntityModal({
             onClick={() => setKind('gear')}
             className={`min-h-10 flex-1 rounded-xl text-xs font-semibold ${
               kind === 'gear'
-                ? 'bg-[#F59E0B] text-[#0B101B]'
-                : 'border border-[#263554] bg-[#0B101B] text-[#9FB0C7]'
+                ? 'bg-[#F59E0B] text-[#0D0F13]'
+                : 'bg-[#1B1F28] text-[#94A3B8] hover:text-[#F1F5F9]'
             }`}
           >
-            Спорядження героя (Gear)
+            {t.customGearTab}
           </button>
           <button
             type="button"
             onClick={() => setKind('petAmulet')}
             className={`min-h-10 flex-1 rounded-xl text-xs font-semibold ${
               kind === 'petAmulet'
-                ? 'bg-[#F59E0B] text-[#0B101B]'
-                : 'border border-[#263554] bg-[#0B101B] text-[#9FB0C7]'
+                ? 'bg-[#F59E0B] text-[#0D0F13]'
+                : 'bg-[#1B1F28] text-[#94A3B8] hover:text-[#F1F5F9]'
             }`}
           >
-            Амулет пета (Pet Charm)
+            {t.customAmuletTab}
           </button>
         </div>
 
         <div className="mt-4 flex flex-col gap-3 text-xs">
           <label className="flex flex-col gap-1">
-            <span className="text-[#9FB0C7]">Назва предмета в грі</span>
+            <span className="text-[#94A3B8]">{t.customNameLabel}</span>
             <input
               required
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="Напр. Void Reaper Scythe або Lunar Pet Amulet"
-              className="min-h-10 rounded-xl border border-[#263554] bg-[#0B101B] px-3 text-[#F1F5F9]"
+              placeholder="Void Reaper Scythe"
+              className="min-h-10 rounded-xl border border-white/[0.08] bg-[#0D0F13] px-3 text-[#F1F5F9]"
             />
           </label>
 
           <div className="grid grid-cols-2 gap-3">
             <label className="flex flex-col gap-1">
-              <span className="text-[#9FB0C7]">Рідкість</span>
+              <span className="text-[#94A3B8]">{t.customRarityLabel}</span>
               <select
-                aria-label="Рідкість"
+                aria-label={t.customRarityLabel}
                 value={rarity}
                 onChange={(e) => setRarity(e.target.value as Rarity)}
-                className="min-h-10 rounded-xl border border-[#263554] bg-[#0B101B] px-3 text-[#F1F5F9]"
+                className="min-h-10 rounded-xl border border-white/[0.08] bg-[#0D0F13] px-3 text-[#F1F5F9]"
               >
                 {(['Divine', 'Secret', 'Limited', 'Mythic', 'Legendary', 'Epic'] as const).map(
                   (r) => (
-                    <option key={r} value={r}>
+                    <option key={r} value={r} className="bg-[#0D0F13]">
                       {r}
                     </option>
                   ),
@@ -203,27 +213,33 @@ export function CustomEntityModal({
             </label>
 
             <label className="flex flex-col gap-1">
-              <span className="text-[#9FB0C7]">Основна роль</span>
+              <span className="text-[#94A3B8]">{t.customRoleLabel}</span>
               <select
-                aria-label="Основна роль"
+                aria-label={t.customRoleLabel}
                 value={role}
                 onChange={(e) => setRole(e.target.value as Role)}
-                className="min-h-10 rounded-xl border border-[#263554] bg-[#0B101B] px-3 text-[#F1F5F9]"
+                className="min-h-10 rounded-xl border border-white/[0.08] bg-[#0D0F13] px-3 text-[#F1F5F9]"
               >
-                <option value="DPS">DPS</option>
-                <option value="Tank">Tank</option>
-                <option value="Support">Support</option>
+                <option value="DPS" className="bg-[#0D0F13]">
+                  DPS
+                </option>
+                <option value="Tank" className="bg-[#0D0F13]">
+                  Tank
+                </option>
+                <option value="Support" className="bg-[#0D0F13]">
+                  Support
+                </option>
               </select>
             </label>
           </div>
 
           <label className="flex flex-col gap-1">
-            <span className="text-[#9FB0C7]">Де вибити / Як отримати</span>
+            <span className="text-[#94A3B8]">{t.customSourceLabel}</span>
             <input
               type="text"
               value={dropSourceUa}
               onChange={(e) => setDropSourceUa(e.target.value)}
-              className="min-h-10 rounded-xl border border-[#263554] bg-[#0B101B] px-3 text-[#F1F5F9]"
+              className="min-h-10 rounded-xl border border-white/[0.08] bg-[#0D0F13] px-3 text-[#F1F5F9]"
             />
           </label>
 
@@ -231,100 +247,100 @@ export function CustomEntityModal({
             role === 'Tank' ? (
               <div className="grid grid-cols-2 gap-3">
                 <label className="flex flex-col gap-1">
-                  <span className="text-[#9FB0C7]">Макс базовий HP (+0 S/X)</span>
+                  <span className="text-[#94A3B8]">Max Base HP (+0 S/X)</span>
                   <input
                     type="number"
                     min={0}
                     value={hpMax}
                     onChange={(e) => setHpMax(Number(e.target.value))}
-                    className="font-mono-num min-h-10 rounded-xl border border-[#263554] bg-[#0B101B] px-3 text-[#F1F5F9]"
+                    className="font-mono-num min-h-10 rounded-xl border border-white/[0.08] bg-[#0D0F13] px-3 text-[#F1F5F9]"
                   />
                 </label>
                 <label className="flex flex-col gap-1">
-                  <span className="text-[#9FB0C7]">Макс базова Броня % (+0)</span>
+                  <span className="text-[#94A3B8]">Max Base Armor % (+0)</span>
                   <input
                     type="number"
                     min={0}
                     value={defMax}
                     onChange={(e) => setDefMax(Number(e.target.value))}
-                    className="font-mono-num min-h-10 rounded-xl border border-[#263554] bg-[#0B101B] px-3 text-[#F1F5F9]"
+                    className="font-mono-num min-h-10 rounded-xl border border-white/[0.08] bg-[#0D0F13] px-3 text-[#F1F5F9]"
                   />
                 </label>
               </div>
             ) : role === 'Support' ? (
               <div className="grid grid-cols-3 gap-2.5">
                 <label className="flex flex-col gap-1">
-                  <span className="text-[#9FB0C7]">Макс Energy Gain %</span>
+                  <span className="text-[#94A3B8]">{t.customMaxEnergyLabel}</span>
                   <input
-                    aria-label="Макс Energy Gain %"
+                    aria-label={t.customMaxEnergyLabel}
                     type="number"
                     min={0}
                     value={energyGainMax}
                     onChange={(e) => setEnergyGainMax(Number(e.target.value))}
-                    className="font-mono-num min-h-10 rounded-xl border border-[#263554] bg-[#0B101B] px-3 text-[#F1F5F9]"
+                    className="font-mono-num min-h-10 rounded-xl border border-white/[0.08] bg-[#0D0F13] px-3 text-[#F1F5F9]"
                   />
                 </label>
                 <label className="flex flex-col gap-1">
-                  <span className="text-[#9FB0C7]">Макс Лікування %</span>
+                  <span className="text-[#94A3B8]">Max Healing %</span>
                   <input
                     type="number"
                     min={0}
                     value={healingMax}
                     onChange={(e) => setHealingMax(Number(e.target.value))}
-                    className="font-mono-num min-h-10 rounded-xl border border-[#263554] bg-[#0B101B] px-3 text-[#F1F5F9]"
+                    className="font-mono-num min-h-10 rounded-xl border border-white/[0.08] bg-[#0D0F13] px-3 text-[#F1F5F9]"
                   />
                 </label>
                 <label className="flex flex-col gap-1">
-                  <span className="text-[#9FB0C7]">Аура ATK пачці %</span>
+                  <span className="text-[#94A3B8]">Team ATK Aura %</span>
                   <input
                     type="number"
                     min={0}
                     value={teamAuraAtk}
                     onChange={(e) => setTeamAuraAtk(Number(e.target.value))}
-                    className="font-mono-num min-h-10 rounded-xl border border-[#263554] bg-[#0B101B] px-3 text-[#F1F5F9]"
+                    className="font-mono-num min-h-10 rounded-xl border border-white/[0.08] bg-[#0D0F13] px-3 text-[#F1F5F9]"
                   />
                 </label>
               </div>
             ) : (
               <div className="grid grid-cols-2 gap-3">
                 <label className="flex flex-col gap-1">
-                  <span className="text-[#9FB0C7]">Макс ATK (+0 S/X)</span>
+                  <span className="text-[#94A3B8]">Max ATK (+0 S/X)</span>
                   <input
                     type="number"
                     min={0}
                     value={atkMax}
                     onChange={(e) => setAtkMax(Number(e.target.value))}
-                    className="font-mono-num min-h-10 rounded-xl border border-[#263554] bg-[#0B101B] px-3 text-[#F1F5F9]"
+                    className="font-mono-num min-h-10 rounded-xl border border-white/[0.08] bg-[#0D0F13] px-3 text-[#F1F5F9]"
                   />
                 </label>
                 <label className="flex flex-col gap-1">
-                  <span className="text-[#9FB0C7]">Бонус по босах %</span>
+                  <span className="text-[#94A3B8]">Boss DMG %</span>
                   <input
                     type="number"
                     min={0}
                     value={bossDmg}
                     onChange={(e) => setBossDmg(Number(e.target.value))}
-                    className="font-mono-num min-h-10 rounded-xl border border-[#263554] bg-[#0B101B] px-3 text-[#F1F5F9]"
+                    className="font-mono-num min-h-10 rounded-xl border border-white/[0.08] bg-[#0D0F13] px-3 text-[#F1F5F9]"
                   />
                 </label>
                 <label className="flex flex-col gap-1">
-                  <span className="text-[#9FB0C7]">Макс Крит Шанс %</span>
+                  <span className="text-[#94A3B8]">Max Crit %</span>
                   <input
                     type="number"
                     min={0}
                     value={critChanceMax}
                     onChange={(e) => setCritChanceMax(Number(e.target.value))}
-                    className="font-mono-num min-h-10 rounded-xl border border-[#263554] bg-[#0B101B] px-3 text-[#F1F5F9]"
+                    className="font-mono-num min-h-10 rounded-xl border border-white/[0.08] bg-[#0D0F13] px-3 text-[#F1F5F9]"
                   />
                 </label>
                 <label className="flex flex-col gap-1">
-                  <span className="text-[#9FB0C7]">Макс Крит Урон %</span>
+                  <span className="text-[#94A3B8]">Max Crit DMG %</span>
                   <input
                     type="number"
                     min={0}
                     value={critDmgMax}
                     onChange={(e) => setCritDmgMax(Number(e.target.value))}
-                    className="font-mono-num min-h-10 rounded-xl border border-[#263554] bg-[#0B101B] px-3 text-[#F1F5F9]"
+                    className="font-mono-num min-h-10 rounded-xl border border-white/[0.08] bg-[#0D0F13] px-3 text-[#F1F5F9]"
                   />
                 </label>
               </div>
@@ -332,45 +348,45 @@ export function CustomEntityModal({
           ) : (
             <div className="grid grid-cols-3 gap-2.5">
               <label className="flex flex-col gap-1">
-                <span className="text-[#9FB0C7]">Буст пета %</span>
+                <span className="text-[#94A3B8]">Pet Boost %</span>
                 <input
                   type="number"
                   min={0}
                   value={petBoostPct}
                   onChange={(e) => setPetBoostPct(Number(e.target.value))}
-                  className="font-mono-num min-h-10 rounded-xl border border-[#263554] bg-[#0B101B] px-3 text-[#F1F5F9]"
+                  className="font-mono-num min-h-10 rounded-xl border border-white/[0.08] bg-[#0D0F13] px-3 text-[#F1F5F9]"
                 />
               </label>
               <label className="flex flex-col gap-1">
-                <span className="text-[#9FB0C7]">ATK команді %</span>
+                <span className="text-[#94A3B8]">Team ATK %</span>
                 <input
                   type="number"
                   min={0}
                   value={teamAtkPct}
                   onChange={(e) => setTeamAtkPct(Number(e.target.value))}
-                  className="font-mono-num min-h-10 rounded-xl border border-[#263554] bg-[#0B101B] px-3 text-[#F1F5F9]"
+                  className="font-mono-num min-h-10 rounded-xl border border-white/[0.08] bg-[#0D0F13] px-3 text-[#F1F5F9]"
                 />
               </label>
               <label className="flex flex-col gap-1">
-                <span className="text-[#9FB0C7]">Boss DMG %</span>
+                <span className="text-[#94A3B8]">Boss DMG %</span>
                 <input
                   type="number"
                   min={0}
                   value={teamBossPct}
                   onChange={(e) => setTeamBossPct(Number(e.target.value))}
-                  className="font-mono-num min-h-10 rounded-xl border border-[#263554] bg-[#0B101B] px-3 text-[#F1F5F9]"
+                  className="font-mono-num min-h-10 rounded-xl border border-white/[0.08] bg-[#0D0F13] px-3 text-[#F1F5F9]"
                 />
               </label>
             </div>
           )}
 
           <label className="flex flex-col gap-1">
-            <span className="text-[#9FB0C7]">Опис пасивки / нотатка</span>
+            <span className="text-[#94A3B8]">{t.customPassiveLabel}</span>
             <input
               type="text"
               value={passiveUa}
               onChange={(e) => setPassiveUa(e.target.value)}
-              className="min-h-10 rounded-xl border border-[#263554] bg-[#0B101B] px-3 text-[#F1F5F9]"
+              className="min-h-10 rounded-xl border border-white/[0.08] bg-[#0D0F13] px-3 text-[#F1F5F9]"
             />
           </label>
         </div>
@@ -379,15 +395,15 @@ export function CustomEntityModal({
           <button
             type="button"
             onClick={onClose}
-            className="min-h-11 rounded-xl border border-[#263554] bg-[#0B101B] px-4 text-xs font-medium text-[#9FB0C7] hover:text-[#F1F5F9]"
+            className="min-h-10 rounded-xl border border-white/[0.08] bg-[#0D0F13] px-4 text-xs font-medium text-[#94A3B8] hover:text-[#F1F5F9]"
           >
-            Скасувати
+            {t.customCancelBtn}
           </button>
           <button
             type="submit"
-            className="min-h-11 rounded-xl bg-[#F59E0B] px-5 text-xs font-bold text-[#0B101B] hover:bg-[#FBBF24]"
+            className="min-h-10 rounded-xl bg-[#F59E0B] px-5 text-xs font-bold text-[#0D0F13] hover:bg-[#FBBF24]"
           >
-            Зберегти в мою базу
+            {t.customSaveBtn}
           </button>
         </div>
       </form>

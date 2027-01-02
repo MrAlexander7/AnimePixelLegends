@@ -2,12 +2,12 @@
 
 @layer base {
   :root {
-    --bg-canvas: #0B101B;
-    --bg-deck: #131B2E;
-    --bg-elevated: #1A2540;
-    --border-deck: #263554;
+    --bg-canvas: #0D0F13;
+    --bg-deck: #14171E;
+    --bg-elevated: #1B1F28;
+    --border-deck: rgba(255, 255, 255, 0.08);
     --text-primary: #F1F5F9;
-    --text-secondary: #9FB0C7;
+    --text-secondary: #94A3B8;
     --accent-gold: #F59E0B;
     --signal-bond: #34D399;
     --signal-danger: #FB7185;
@@ -17,13 +17,23 @@
     line-height: 1.5;
   }
 
+  body {
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+  }
+
   *:focus-visible {
     outline: 2px solid #F59E0B;
     outline-offset: 2px;
   }
 
-  .font-display {
+  .font-brand {
     font-family: 'Unbounded', 'IBM Plex Sans', system-ui, sans-serif;
+    letter-spacing: -0.01em;
+  }
+
+  .font-display {
+    font-family: 'IBM Plex Sans', system-ui, sans-serif;
     letter-spacing: -0.01em;
   }
 
@@ -32,7 +42,7 @@
     font-variant-numeric: tabular-nums;
   }
 
-  /* Signature Pixel-Armory chamfered tactical frame ticks */
+  /* Signature subtle tactical frame ticks (reserved for Lead Tank & active Team-Ups) */
   .chamfer-card {
     position: relative;
   }
@@ -41,24 +51,24 @@
   .chamfer-card::after {
     content: '';
     position: absolute;
-    width: 10px;
-    height: 10px;
+    width: 8px;
+    height: 8px;
     pointer-events: none;
   }
 
   .chamfer-card::before {
     top: -1px;
     left: -1px;
-    border-top: 2px solid #F59E0B;
-    border-left: 2px solid #F59E0B;
+    border-top: 1.5px solid rgba(245, 158, 11, 0.65);
+    border-left: 1.5px solid rgba(245, 158, 11, 0.65);
     border-top-left-radius: 10px;
   }
 
   .chamfer-card::after {
     bottom: -1px;
     right: -1px;
-    border-bottom: 2px solid #F59E0B;
-    border-right: 2px solid #F59E0B;
+    border-bottom: 1.5px solid rgba(245, 158, 11, 0.65);
+    border-right: 1.5px solid rgba(245, 158, 11, 0.65);
     border-bottom-right-radius: 10px;
   }
 }
