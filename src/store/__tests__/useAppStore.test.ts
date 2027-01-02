@@ -9,7 +9,7 @@ describe('useAppStore & sanitizeSquadAgainstCatalog', () => {
     window.localStorage.clear();
   });
 
-  it('automatically clamps awakened=false and level<=60 when switching an awakened Mythic slot to a Divine/Secret hero (Review Focus #1)', () => {
+  it('sets awakened=false and keeps Lv.80 cap when switching to a Divine/Secret hero, while clamping unawakened Mythics to Lv.60', () => {
     const { result } = renderHook(() => useAppStore());
 
     // Slot 0 starts as Pure-White Devil (Mythic, level 80, awakened true)
@@ -21,6 +21,13 @@ describe('useAppStore & sanitizeSquadAgainstCatalog', () => {
     });
 
     expect(result.current.squad.heroes[0].heroId).toBe('soul-king');
+    expect(result.current.squad.heroes[0].awakened).toBe(false);
+    expect(result.current.squad.heroes[0].level).toBe(80);
+
+    // Switching to an unawakened Mythic clamps level to 60
+    act(() => {
+      result.current.updateHeroSlot(0, { heroId: 'anti-magic-swordsman' });
+    });
     expect(result.current.squad.heroes[0].awakened).toBe(false);
     expect(result.current.squad.heroes[0].level).toBe(60);
   });
@@ -57,7 +64,7 @@ describe('useAppStore & sanitizeSquadAgainstCatalog', () => {
     expect(clean.heroes).toHaveLength(4);
     expect(clean.heroes[0].heroId).toBe('soul-king');
     expect(clean.heroes[0].awakened).toBe(false);
-    expect(clean.heroes[0].level).toBe(60);
+    expect(clean.heroes[0].level).toBe(80);
     expect(clean.heroes[0].limitBreak).toBe(5);
     expect(clean.heroes[0].gear[0]).toBeNull();
     expect(clean.heroes[0].gear[1]?.gearId).toBe('hellfire-fang');

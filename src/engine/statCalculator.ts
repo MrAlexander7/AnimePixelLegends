@@ -88,6 +88,19 @@ export function resolveGearStats(gearDef: GearDef, equipped: EquippedGear): Stat
   return stats;
 }
 
+export function isBornMaxForm(heroDef: Pick<HeroDef, 'rarity'>): boolean {
+  return heroDef.rarity === 'Divine' || heroDef.rarity === 'Secret';
+}
+
+export function getHeroMaxLevel(
+  heroDef: Pick<HeroDef, 'rarity' | 'canAwaken'> | null | undefined,
+  awakened: boolean,
+): number {
+  if (!heroDef) return 60;
+  if (isBornMaxForm(heroDef)) return 80;
+  return heroDef.canAwaken && awakened ? 80 : 60;
+}
+
 export function resolveHeroBaseStats(
   heroDef: HeroDef,
   slot: Pick<EquippedHeroSlot, 'level' | 'awakened' | 'limitBreak'>,
@@ -98,8 +111,8 @@ export function resolveHeroBaseStats(
   isAwakened: boolean;
 } {
   const isAwakened = Boolean(heroDef.canAwaken && slot.awakened);
-  const maxLevel = isAwakened ? 80 : 60;
-  const rawLevel = Number.isFinite(slot.level) ? Math.round(slot.level) : 60;
+  const maxLevel = getHeroMaxLevel(heroDef, isAwakened);
+  const rawLevel = Number.isFinite(slot.level) ? Math.round(slot.level) : maxLevel;
   const effectiveLevel = Math.max(1, Math.min(maxLevel, rawLevel));
 
   const levelMult =
@@ -107,7 +120,13 @@ export function resolveHeroBaseStats(
       ? 0.4 + 0.6 * (effectiveLevel / 60)
       : 1.0 + 0.015 * (effectiveLevel - 60);
 
-  const awakenMult = isAwakened ? 1.2 : 1.0;
+  const bornFormMult =
+    heroDef.rarity === 'Divine'
+      ? 1.5
+      : heroDef.rarity === 'Secret'
+        ? 1.36
+        : 1.0;
+  const awakenMult = isAwakened ? 1.2 : bornFormMult;
   const lbSteps = Math.max(0, Math.min(5, Math.round(Number.isFinite(slot.limitBreak) ? slot.limitBreak : 0)));
   const lbMult = 1.0 + 0.1 * lbSteps;
 

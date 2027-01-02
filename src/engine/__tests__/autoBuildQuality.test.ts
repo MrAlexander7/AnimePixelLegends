@@ -119,4 +119,82 @@ describe('autoBuildBestTeam quality', () => {
     expect(findings.some((f) => f.id.startsWith('role-mismatch-'))).toBe(false);
     expect(findings.some((f) => f.id.startsWith('crest-mismatch-'))).toBe(false);
   });
+
+  it('builds a full-roster endgame Raid squad using Lv.80 Divine & Secret heroes instead of Rare/Legendary bond fillers', () => {
+    const fullRoster: OwnedRoster = {
+      sandboxUnlimitedGear: true,
+      targetCrestTier: 'Secret',
+      defaultGearGrade: 'S',
+      defaultGearLevel: 8,
+      heroes: Object.fromEntries(
+        DEFAULT_CATALOG.heroes.map((h) => [h.id, { owned: true, awakened: h.canAwaken }]),
+      ),
+      gearCopies: {},
+      ownedPets: { 'wish-dragon': true, 'frost-chimera': true, 'ten-tails': true },
+      ownedAmulets: { 'dark-krampus-amulet': true },
+    };
+
+    const res = autoBuildBestTeam(fullRoster, boss, DEFAULT_CATALOG);
+    const pickedDefs = res.squad.heroes
+      .map((s) => DEFAULT_CATALOG.heroes.find((h) => h.id === s.heroId))
+      .filter((x): x is NonNullable<typeof x> => Boolean(x));
+
+    const highRaritySlots = res.squad.heroes.filter((s) => {
+      const def = DEFAULT_CATALOG.heroes.find((h) => h.id === s.heroId);
+      return def?.rarity === 'Divine' || def?.rarity === 'Secret';
+    });
+
+    // At least 2 Divine/Secret heroes selected, all at Lv.80, and zero Rare/Epic fillers
+    expect(highRaritySlots.length).toBeGreaterThanOrEqual(2);
+    for (const s of highRaritySlots) {
+      expect(s.level).toBe(80);
+      expect(s.awakened).toBe(false);
+    }
+    expect(pickedDefs.some((h) => h.rarity === 'Rare' || h.rarity === 'Epic')).toBe(false);
+  });
+
+  it('includes owned Divine & Secret heroes at Lv.80 when added to an F2P Rare/Legendary Team-Up box and beats F2P damage', () => {
+    const f2pRoster: OwnedRoster = {
+      sandboxUnlimitedGear: false,
+      targetCrestTier: 'Mythic',
+      defaultGearGrade: 'A',
+      defaultGearLevel: 6,
+      heroes: {},
+      gearCopies: {
+        'palehorn-helm': 2,
+        'crystal-cloak': 1,
+        'arsenal-horrors-maw': 1,
+        'mask-of-the-owl-empress': 1,
+        'lanza-del-relampago': 2,
+        'high-shaman-crown': 2,
+        'arsenal-horror-heart': 1,
+      },
+      ownedPets: { 'ten-tails': true },
+      ownedAmulets: { 'beast-chakra-amulet': true },
+    };
+    for (const h of DEFAULT_CATALOG.heroes) {
+      if (h.rarity === 'Rare' || h.rarity === 'Epic' || h.rarity === 'Legendary') {
+        f2pRoster.heroes[h.id] = { owned: true, awakened: h.canAwaken };
+      }
+    }
+    const f2pRes = autoBuildBestTeam(f2pRoster, boss, DEFAULT_CATALOG);
+
+    const upgradedRoster: OwnedRoster = JSON.parse(JSON.stringify(f2pRoster));
+    upgradedRoster.heroes['soul-king'] = { owned: true, awakened: false };
+    upgradedRoster.heroes['contract-queen'] = { owned: true, awakened: false };
+    upgradedRoster.heroes['stitched-scythemaster'] = { owned: true, awakened: false };
+
+    const upRes = autoBuildBestTeam(upgradedRoster, boss, DEFAULT_CATALOG);
+    const upIds = upRes.squad.heroes.map((s) => s.heroId);
+
+    expect(upIds).toContain('soul-king');
+    expect(upIds).toContain('contract-queen');
+    const skSlot = upRes.squad.heroes.find((s) => s.heroId === 'soul-king')!;
+    const cqSlot = upRes.squad.heroes.find((s) => s.heroId === 'contract-queen')!;
+    expect(skSlot.level).toBe(80);
+    expect(cqSlot.level).toBe(80);
+    expect(upRes.evaluation.practicalTotalBossDamage).toBeGreaterThan(
+      f2pRes.evaluation.practicalTotalBossDamage,
+    );
+  });
 });

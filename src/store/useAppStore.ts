@@ -5,6 +5,10 @@ import {
   DEFAULT_STARTER_SQUAD,
 } from '../data';
 import {
+  getHeroMaxLevel,
+  isBornMaxForm,
+} from '../engine/statCalculator';
+import {
   autoBuildBestTeam,
   type AutoBuildResult,
 } from '../engine/teamBuilderEngine';
@@ -393,7 +397,7 @@ function sanitizeHeroSlot(
   }
 
   const isAwakened = Boolean(heroDef?.canAwaken && obj.awakened);
-  const maxLvl = isAwakened ? 80 : 60;
+  const maxLvl = getHeroMaxLevel(heroDef, isAwakened);
   const rawLevel =
     typeof obj.level === 'number' && Number.isFinite(obj.level)
       ? Math.round(obj.level)
@@ -784,8 +788,14 @@ export function useAppStore() {
           const newHero = patch.heroId
             ? cat.heroes.find((h) => h.id === patch.heroId)
             : null;
-          if (!newHero?.canAwaken) {
+          if (newHero && isBornMaxForm(newHero)) {
             nextRaw.awakened = false;
+            nextRaw.level =
+              cur.level >= 60 ? 80 : Math.max(1, Math.min(80, nextRaw.level));
+          } else if (!newHero?.canAwaken) {
+            nextRaw.awakened = false;
+            nextRaw.level = Math.min(60, nextRaw.level);
+          } else if (!nextRaw.awakened) {
             nextRaw.level = Math.min(60, nextRaw.level);
           }
         }
@@ -1191,7 +1201,7 @@ export function useAppStore() {
         const isAwk = Boolean(hDef?.canAwaken && bp.awakenedFlags[idx]);
         return {
           heroId: hid,
-          level: isAwk ? 80 : 60,
+          level: getHeroMaxLevel(hDef, isAwk),
           awakened: isAwk,
           limitBreak: 1,
           gear: [

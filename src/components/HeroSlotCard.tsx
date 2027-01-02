@@ -10,7 +10,7 @@ import {
   Swords,
 } from 'lucide-react';
 import type { HeroCombatBreakdown } from '../engine/combatEngine';
-import { resolveGearStats } from '../engine/statCalculator';
+import { getHeroMaxLevel, resolveGearStats } from '../engine/statCalculator';
 import type { HeroAdviceLine } from '../engine/advisorEngine';
 import type {
   EquippedGear,
@@ -87,7 +87,7 @@ export function HeroSlotCard({
   }, [slot.level]);
 
   const heroDef = slot.heroId ? catalog.heroes.find((h) => h.id === slot.heroId) : null;
-  const maxHeroLevel = heroDef?.canAwaken && slot.awakened ? 80 : 60;
+  const maxHeroLevel = getHeroMaxLevel(heroDef, slot.awakened);
   const crestDef = slot.crestId ? catalog.crests.find((c) => c.id === slot.crestId) : null;
   const dpsSharePct = teamTotalDps > 0 ? (breakdown.sustainedDps / teamTotalDps) * 100 : 0;
   const isFrontRow = slotIndex < 2;
@@ -275,10 +275,10 @@ export function HeroSlotCard({
                   </button>
                 ) : (
                   <span
-                    title="Divine та Secret герої вже в максимальній формі від природи"
-                    className="mt-0.5 text-[11px] text-[#9FB0C7]"
+                    title="Divine та Secret герої вже в максимальній формі від природи (кап Lv.80)"
+                    className="mt-0.5 text-[11px] font-medium text-[#6EE7B7]"
                   >
-                    Макс форма
+                    Макс форма (Lv.80)
                   </span>
                 )}
               </div>

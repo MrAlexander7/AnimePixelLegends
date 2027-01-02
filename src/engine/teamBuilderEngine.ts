@@ -18,7 +18,11 @@ import {
   getElementMultiplier,
   type SquadEvaluation,
 } from './combatEngine';
-import { resolveHeroBaseStats } from './statCalculator';
+import {
+  getHeroMaxLevel,
+  isBornMaxForm,
+  resolveHeroBaseStats,
+} from './statCalculator';
 
 export interface AutoBuildResult {
   squad: SquadLoadout;
@@ -69,7 +73,7 @@ function quickIndividualHeroScore(
   limitBreak = 0,
 ): number {
   const isAwk = awakened && hero.canAwaken;
-  const level = isAwk ? 80 : 60;
+  const level = getHeroMaxLevel(hero, isAwk);
   const { baseAtk, baseHp } = resolveHeroBaseStats(hero, {
     level,
     awakened: isAwk,
@@ -92,15 +96,32 @@ function quickIndividualHeroScore(
     const aura = hero.teamAura;
     const awkAura = isAwk ? hero.awakenedBonus?.extraTeamAura : undefined;
     const atkBuff = (aura?.atkPct ?? 0) + (awkAura?.atkPct ?? 0);
+    const bossDmgBuff =
+      ((aura?.bossDmgPct ?? 0) + (awkAura?.bossDmgPct ?? 0)) * (isPvp ? 0.25 : 1);
     const energyBuff = (aura?.energyGainPct ?? 0) + (awkAura?.energyGainPct ?? 0);
     const ampBuff = (aura?.damageTakenAmpPct ?? 0) + (awkAura?.damageTakenAmpPct ?? 0);
+    const spdBuff = (aura?.atkSpeedPct ?? 0) + (awkAura?.atkSpeedPct ?? 0);
+    const drBuff = (aura?.damageReductionPct ?? 0) + (awkAura?.damageReductionPct ?? 0);
     const healBuff =
       ((aura?.healHpPerSecPct ?? 0) + (awkAura?.healHpPerSecPct ?? 0)) *
       (boss.healingMultiplier ?? 1);
+    const healWeight = boss.dpsPressure >= 1550 ? 34 : 20;
     const controlBonus =
-      hero.statusInflictions?.some((s) => s.type === 'Freeze' || s.type === 'TimeStop') ? 140 : 0;
+      hero.statusInflictions?.some((s) => s.type === 'Freeze' || s.type === 'TimeStop')
+        ? isPvp
+          ? 145
+          : 65
+        : 0;
     return (
-      (atkBuff * 14 + energyBuff * 11 + ampBuff * 16 + healBuff * 55 + controlBonus) *
+      (atkBuff * 15 +
+        bossDmgBuff * 18 +
+        energyBuff * 11 +
+        ampBuff * 17 +
+        spdBuff * 9 +
+        drBuff * 7 +
+        healBuff * healWeight +
+        controlBonus +
+        baseAtk * 0.32 * elemMult) *
       tierMult *
       (elemMult >= 1.2 ? 1.12 : 1)
     );
@@ -134,7 +155,7 @@ function quickIndividualHeroScore(
 function frontlinePlacementPriority(hero: HeroDef, awakened: boolean): number {
   const isAwk = awakened && hero.canAwaken;
   const { baseHp } = resolveHeroBaseStats(hero, {
-    level: isAwk ? 80 : 60,
+    level: getHeroMaxLevel(hero, isAwk),
     awakened: isAwk,
     limitBreak: 0,
   });
@@ -322,7 +343,7 @@ function buildEquippedSquadForTuple(
     const isAwk = Boolean(ownedRoster.heroes[h.id]?.awakened) && h.canAwaken;
     slots[i] = {
       heroId: h.id,
-      level: isAwk ? 80 : 60,
+      level: getHeroMaxLevel(h, isAwk),
       awakened: isAwk,
       limitBreak: Math.max(0, Math.min(5, ownedRoster.heroes[h.id]?.limitBreak ?? 0)),
       gear: [null, null],
@@ -432,9 +453,13 @@ function fastAnalyticalTupleScore(
     }
   }
 
+  const heroById = new Map(tuple.map((h) => [h.id, h]));
   let bondBonus = 0;
   for (const [hid, pct] of bestBondAtkByHero.entries()) {
-    bondBonus += (indivScores.get(hid) ?? 200) * (pct / 100) * 1.15;
+    const h = heroById.get(hid);
+    const baseScore = indivScores.get(hid) ?? 200;
+    const roleOffenseScale = h?.role === 'DPS' ? 1.0 : h?.role === 'Tank' ? 0.35 : 0.25;
+    bondBonus += baseScore * roleOffenseScale * (pct / 100) * 1.1;
   }
 
   // Role composition balance bonus
@@ -555,16 +580,16 @@ export function autoBuildBestTeam(
     const byScore = [...eligibleHeroes].sort(
       (a, b) => (indivScores.get(b.id) ?? 0) - (indivScores.get(a.id) ?? 0),
     );
-    const topDps = byScore.filter((h) => h.role === 'DPS').slice(0, 5);
+    const topDps = byScore.filter((h) => h.role === 'DPS').slice(0, 6);
     const topTanks = byScore.filter((h) => h.role === 'Tank').slice(0, 2);
-    const topSupports = byScore.filter((h) => h.role === 'Support').slice(0, 2);
+    const topSupports = byScore.filter((h) => h.role === 'Support').slice(0, 3);
 
     const coreMap = new Map<string, HeroDef>();
     for (const h of [...topDps, ...topTanks, ...topSupports]) {
       coreMap.set(h.id, h);
     }
     for (const h of byScore) {
-      if (coreMap.size >= 9) break;
+      if (coreMap.size >= 11) break;
       coreMap.set(h.id, h);
     }
     const coreList = Array.from(coreMap.values());
@@ -641,14 +666,14 @@ export function autoBuildBestTeam(
           ...ownedGearRaw.filter((g) => g.role === 'Support').sort(sortByTierDesc).slice(0, 5),
         ];
 
-  // Stage 1: Schwartzian transform O(N) scoring -> keep Top 6 finalists
+  // Stage 1: Schwartzian transform O(N) scoring -> keep Top 8 finalists
   const finalists = candidateTuples
     .map((tuple) => ({
       tuple,
       score: fastAnalyticalTupleScore(tuple, indivScores, teamUps, boss),
     }))
     .sort((a, b) => b.score - a.score)
-    .slice(0, 6)
+    .slice(0, 8)
     .map((x) => x.tuple);
 
   // Stage 2: Build full equipped squads and evaluate exact combat engine performance
@@ -732,39 +757,49 @@ export function autoBuildBestTeam(
       ? (ev.pvpMetrics?.arenaScore ?? 0) * 1000 + ev.practicalTotalBossDamage * 0.01
       : ev.practicalTotalBossDamage;
 
-  // Stage 3a: hero-swap local search with exact combat evaluation (fixes analytical-score blind spots)
+  // Stage 3a: hero-swap local search with exact combat evaluation (always tests every owned Divine/Secret hero)
   if (bestSquad && bestEval && eligibleHeroes.length > 4) {
     const heroById = new Map(eligibleHeroes.map((h) => [h.id, h]));
     let current = bestSquad.heroes.map((s) => (s.heroId ? (heroById.get(s.heroId) ?? null) : null));
     if (current.every((h): h is HeroDef => h !== null)) {
-      const swapPool = [...eligibleHeroes]
-        .filter((h) => !current.some((c) => c?.id === h.id))
-        .sort((a, b) => (indivScores.get(b.id) ?? 0) - (indivScores.get(a.id) ?? 0))
-        .slice(0, 7);
-      for (let slotIdx = 0; slotIdx < 4; slotIdx++) {
-        for (const cand of swapPool) {
-          if (current.some((c) => c?.id === cand.id)) continue;
-          const tuple = current.map((h, i) => (i === slotIdx ? cand : h)) as HeroDef[];
-          const built = buildEquippedSquadForTuple(
-            orderHeroesFrontToBack(tuple, ownedRoster),
-            ownedRoster,
-            boss,
-            trimmedGearPool,
-            indivScores,
-            allowedCrests,
-            bestSquad.pet.petId,
-            bestSquad.pet.amulet?.amuletId ?? null,
-          );
-          built.pet = { ...bestSquad.pet };
-          const ev = evaluateSquadAgainstBoss(built, boss, catalog, accountBuffs);
-          const obj = objectiveOf(ev);
-          if (obj > bestObjective * 1.001) {
-            bestObjective = obj;
-            bestSquad = built;
-            bestEval = ev;
-            current = tuple;
+      for (let pass = 0; pass < 2; pass++) {
+        let swappedInPass = false;
+        const notInSquad = eligibleHeroes.filter((h) => !current.some((c) => c?.id === h.id));
+        const highRarity = notInSquad
+          .filter((h) => isBornMaxForm(h))
+          .sort((a, b) => (indivScores.get(b.id) ?? 0) - (indivScores.get(a.id) ?? 0));
+        const others = notInSquad
+          .filter((h) => !isBornMaxForm(h))
+          .sort((a, b) => (indivScores.get(b.id) ?? 0) - (indivScores.get(a.id) ?? 0));
+        const swapPool = [...highRarity, ...others].slice(0, 10);
+
+        for (let slotIdx = 0; slotIdx < 4; slotIdx++) {
+          for (const cand of swapPool) {
+            if (current.some((c) => c?.id === cand.id)) continue;
+            const tuple = current.map((h, i) => (i === slotIdx ? cand : h)) as HeroDef[];
+            const built = buildEquippedSquadForTuple(
+              orderHeroesFrontToBack(tuple, ownedRoster),
+              ownedRoster,
+              boss,
+              trimmedGearPool,
+              indivScores,
+              allowedCrests,
+              bestSquad.pet.petId,
+              bestSquad.pet.amulet?.amuletId ?? null,
+            );
+            built.pet = { ...bestSquad.pet };
+            const ev = evaluateSquadAgainstBoss(built, boss, catalog, accountBuffs);
+            const obj = objectiveOf(ev);
+            if (obj > bestObjective * 1.001) {
+              bestObjective = obj;
+              bestSquad = built;
+              bestEval = ev;
+              current = tuple;
+              swappedInPass = true;
+            }
           }
         }
+        if (!swappedInPass) break;
       }
     }
   }

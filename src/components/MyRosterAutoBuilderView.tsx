@@ -468,7 +468,7 @@ export function MyRosterAutoBuilderView({
                     </label>
                   )}
 
-                  {h.canAwaken && (
+                  {h.canAwaken ? (
                     <button
                       type="button"
                       title={h.awakenedName ? `Пробудження: ${h.awakenedName}` : 'Пробудження'}
@@ -482,6 +482,15 @@ export function MyRosterAutoBuilderView({
                       <Sparkles size={11} strokeWidth={1.5} aria-hidden="true" />
                       <span>Awk</span>
                     </button>
+                  ) : (
+                    (h.rarity === 'Divine' || h.rarity === 'Secret') && (
+                      <span
+                        title="Divine та Secret герої не потребують пробудження і мають максимальний рівень Lv.80"
+                        className="inline-flex min-h-9 shrink-0 items-center rounded-lg border border-[#34D399]/35 bg-[#34D399]/10 px-2 text-[11px] font-semibold text-[#6EE7B7]"
+                      >
+                        Lv.80 Max
+                      </span>
+                    )
                   )}
                 </div>
               );

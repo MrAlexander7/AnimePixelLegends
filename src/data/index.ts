@@ -38,7 +38,7 @@ export const DEFAULT_STARTER_SQUAD: SquadLoadout = {
     },
     {
       heroId: 'soul-king',
-      level: 60,
+      level: 80,
       awakened: false,
       limitBreak: 1,
       gear: [
@@ -49,7 +49,7 @@ export const DEFAULT_STARTER_SQUAD: SquadLoadout = {
     },
     {
       heroId: 'crimson-lioness',
-      level: 60,
+      level: 80,
       awakened: false,
       limitBreak: 1,
       gear: [

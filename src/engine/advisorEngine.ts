@@ -9,6 +9,7 @@ import type {
   SquadLoadout,
 } from '../types/game';
 import { evaluateSquadAgainstBoss, type SquadEvaluation } from './combatEngine';
+import { getHeroMaxLevel } from './statCalculator';
 
 export type { SlotTarget };
 
@@ -931,7 +932,7 @@ export function getTopSquadUpgrades(
       }
     }
 
-    // 2. Awakening unawakened Rare..Mythic hero
+    // 2. Awakening unawakened Rare..Mythic hero, or leveling Secret/Divine/awakened hero to Lv.80
     const hDef = catalog.heroes.find((h) => h.id === slot.heroId);
     if (hDef?.canAwaken && !slot.awakened) {
       const nextSquad = cloneSquad(squad);
@@ -949,6 +950,26 @@ export function getTopSquadUpgrades(
           gainPct,
           heroIndex: hIdx,
         });
+      }
+    } else if (hDef) {
+      const maxLvl = getHeroMaxLevel(hDef, slot.awakened);
+      if (slot.level < maxLvl) {
+        const nextSquad = cloneSquad(squad);
+        nextSquad.heroes[hIdx] = { ...slot, level: maxLvl };
+        const nextEval = evaluateSquadAgainstBoss(nextSquad, boss, catalog, accountBuffs);
+        const gainPct = pctDelta(
+          nextEval.practicalTotalBossDamage,
+          baseEval.practicalTotalBossDamage,
+        );
+        if (gainPct >= 1.5) {
+          tips.push({
+            id: `level-up-${hIdx}`,
+            titleUa: `Прокачати ${heroName} (Lv.${slot.level} → Lv.${maxLvl})`,
+            detailUa: 'XP Scrolls з Рейдів та Сюжету',
+            gainPct,
+            heroIndex: hIdx,
+          });
+        }
       }
     }
   }

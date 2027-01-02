@@ -31,23 +31,46 @@ describe('statCalculator', () => {
     expect(ROLL_GRADE_FACTOR.S).toBeGreaterThan(ROLL_GRADE_FACTOR.A);
   });
 
-  it('clamps Divine and Secret heroes to unawakened Lv.60 while scaling awakened Mythics to Lv.80 (Review Focus #1)', () => {
+  it('allows Divine and Secret heroes to scale to Lv.80 (born max form) above awakened Mythics while clamping unawakened Mythics to Lv.60', () => {
     const soulKing = DEFAULT_CATALOG.heroes.find((h) => h.id === 'soul-king')!;
-    const clamped = resolveHeroBaseStats(soulKing, {
+    const crimsonLioness = DEFAULT_CATALOG.heroes.find((h) => h.id === 'crimson-lioness')!;
+    const antiMagic = DEFAULT_CATALOG.heroes.find((h) => h.id === 'anti-magic-swordsman')!;
+
+    const divine80 = resolveHeroBaseStats(soulKing, {
+      level: 99,
+      awakened: true,
+      limitBreak: 0,
+    });
+    expect(divine80.isAwakened).toBe(false);
+    expect(divine80.effectiveLevel).toBe(80);
+
+    const secret80 = resolveHeroBaseStats(crimsonLioness, {
+      level: 80,
+      awakened: false,
+      limitBreak: 0,
+    });
+    expect(secret80.isAwakened).toBe(false);
+    expect(secret80.effectiveLevel).toBe(80);
+
+    const mythicUnawk = resolveHeroBaseStats(antiMagic, {
+      level: 80,
+      awakened: false,
+      limitBreak: 0,
+    });
+    expect(mythicUnawk.isAwakened).toBe(false);
+    expect(mythicUnawk.effectiveLevel).toBe(60);
+
+    const mythicAwk80 = resolveHeroBaseStats(antiMagic, {
       level: 80,
       awakened: true,
       limitBreak: 0,
     });
-    expect(clamped.isAwakened).toBe(false);
-    expect(clamped.effectiveLevel).toBe(60);
-    expect(clamped.baseAtk).toBeCloseTo(310, 1);
+    expect(mythicAwk80.isAwakened).toBe(true);
+    expect(mythicAwk80.effectiveLevel).toBe(80);
 
-    const antiMagic = DEFAULT_CATALOG.heroes.find((h) => h.id === 'anti-magic-swordsman')!;
-    const base60 = resolveHeroBaseStats(antiMagic, { level: 60, awakened: false, limitBreak: 0 });
-    const awk80 = resolveHeroBaseStats(antiMagic, { level: 80, awakened: true, limitBreak: 2 });
-    expect(awk80.isAwakened).toBe(true);
-    expect(awk80.effectiveLevel).toBe(80);
-    expect(awk80.baseAtk).toBeGreaterThan(base60.baseAtk * 1.6);
+    // True endgame rarity ladder at Lv.80: Divine > Secret > Awakened Mythic
+    expect(divine80.baseAtk).toBeGreaterThan(secret80.baseAtk);
+    expect(secret80.baseAtk).toBeGreaterThan(mythicAwk80.baseAtk);
   });
 
   it('computes Pet + Pet Amulet multiplier from rollPercent, stars, shiny, and amulet boost + direct teamModifiers', () => {
